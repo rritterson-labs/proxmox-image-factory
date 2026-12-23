@@ -1,5 +1,4 @@
 """No actual guest tools, network traffic, upgrades or disk operations."""
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -45,6 +44,13 @@ class Profiles(unittest.TestCase):
             for tool in ("build-essential", "golang-go", "npm", "image-factory-install-codex"):
                 self.assertEqual(tool in args, profile == "ubuntu-codex")
             self.assertNotIn("examples/access", args)
+            self.assertIn(f"--write /etc/image-factory-profile:{profile}", args)
+            uploads = args.split("--upload ")[1:]
+            self.assertEqual(len(uploads), 4 if profile == "ubuntu-codex" else 2)
+            for upload in uploads:
+                dest = upload.split(" --chown")[0].rsplit(":", 1)[1]
+                mode = "0644" if dest.endswith(".cfg") else "0755"
+                self.assertIn(f"--chown 0:0:{dest} --chmod {mode}:{dest}", upload)
 
     def test_invalid_profile(self):
         self.assertNotEqual(self.customize("../../other").returncode, 0)
@@ -54,13 +60,16 @@ class Profiles(unittest.TestCase):
         self.stub("virt-customize", "exit 19")
         self.assertEqual(self.customize("ubuntu-codex").returncode, 19)
 
-    def first_boot(self, fail=""):
+    def first_boot(self, fail="", profile="ubuntu-codex", installer=True):
+        (self.work / "profile").write_text(profile)
         self.stub("apt-get", '[[ -z "$FAIL" || "$*" != *"$FAIL"* ]]')
-        self.stub("refresh", 'echo refresh >> "$LOG"; [[ "$FAIL" != refresh ]]')
+        if installer:
+            self.stub("refresh", 'echo refresh >> "$LOG"; [[ "$FAIL" != refresh ]]')
         script = (SCRIPTS / "first-boot.sh").read_text()
+        script = script.replace("/etc/image-factory-profile", str(self.work / "profile"))
         script = script.replace("/usr/local/sbin/image-factory-install-codex", str(self.work / "refresh"))
         script = script.replace("/run/image-factory-upgraded", str(self.work / "done"))
-        return subprocess.run(["/bin/bash", "-c", script], env=dict(self.env, FAIL=fail))
+        return subprocess.run(["/bin/bash", "-c", script], env=dict(self.env, FAIL=fail), capture_output=True)
 
     def test_first_boot_order(self):
         self.assertEqual(self.first_boot().returncode, 0)
@@ -68,6 +77,26 @@ class Profiles(unittest.TestCase):
         self.assertLess(log.index("update"), log.index("full-upgrade"))
         self.assertLess(log.index("full-upgrade"), log.index("refresh"))
         self.assertTrue((self.work / "done").exists())
+
+    def test_base_without_cli(self):
+        self.assertEqual(self.first_boot(profile="ubuntu-base", installer=False).returncode, 0)
+        self.assertIn("full-upgrade", self.log.read_text())
+        self.assertTrue((self.work / "done").exists())
+
+    def test_missing_installer_blocks_codex(self):
+        self.assertNotEqual(self.first_boot(installer=False).returncode, 0)
+        self.assertFalse((self.work / "done").exists())
+
+    def test_non_executable_installer_blocks_codex(self):
+        (self.work / "refresh").write_text("exit 0")
+        (self.work / "refresh").chmod(0o644)
+        self.assertNotEqual(self.first_boot(installer=False).returncode, 0)
+        self.assertFalse((self.work / "done").exists())
+
+    def test_unknown_profile_blocks_bootstrap(self):
+        self.assertNotEqual(self.first_boot(profile="other").returncode, 0)
+        self.assertFalse(self.log.exists())
+        self.assertFalse((self.work / "done").exists())
 
     def test_failures_block_success(self):
         for step in ("update", "full-upgrade", "refresh"):

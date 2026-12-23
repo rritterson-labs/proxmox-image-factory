@@ -13,6 +13,8 @@ Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/release
 | ubuntu-base | [Base packages](../profiles/ubuntu-base.packages), including SSH, cloud-init and QEMU guest agent. Supply a separate user policy. |
 | ubuntu-codex (default) | Base plus [development tools](../profiles/ubuntu-codex.packages), including compilers, Go, Node/npm, Git, gh and Python venv. Includes the CLI and restricted default account policy. |
 
+All uploaded scripts and policy files must belong to root in the guest. The hook explicitly sets mode 0755 on scripts and 0644 on policy files because [virt-customize preserves source ownership](https://libguestfs.org/virt-customize.1.html#upload-FILE:DEST). Verify the numeric ownership and modes on the candidate before deployment. The build writes the selected profile to `/etc/image-factory-profile`. A missing or invalid profile fails first-boot provisioning. A Codex guest must successfully run the installer even if its build already includes a working CLI.
+
 ## Clone access
 
 Supply both public keys through Proxmox NoCloud custom user-data. Render [access.yaml](../examples/access.yaml) privately for each deployment. Reject any remaining placeholder, duplicate key, malformed key or unexpected account before starting a clone. Attach the rendered snippet as the user portion of cicustom. Leave network and metadata generation to Proxmox. A custom user file replaces generated user-data, so include both keys in the file. Disable ciupgrade to avoid duplicate package processing if using generated data later.

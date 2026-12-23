@@ -6,16 +6,23 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 profile=${PROFILE:-ubuntu-codex}
 lists=("$root/profiles/ubuntu-base.packages")
-extra=(--mkdir /usr/local/sbin)
+# virt-customize preserves host ownership on upload. Guest users can share
+# the build user's numeric UID, so normalize every file before first use.
+extra=(--mkdir /usr/local/sbin --write "/etc/image-factory-profile:$profile")
+upload() {
+    local source=$1 dest=$2 mode=$3
+    extra+=(--upload "$source:$dest" --chown "0:0:$dest" --chmod "$mode:$dest")
+}
+upload "$root/profiles/99-image-factory.cfg" /etc/cloud/cloud.cfg.d/99-image-factory.cfg 0644
+extra+=(--mkdir /var/lib/cloud/scripts/per-instance)
+upload "$root/scripts/first-boot.sh" /var/lib/cloud/scripts/per-instance/10-image-factory 0755
 case "$profile" in
     ubuntu-base) ;;
     ubuntu-codex)
         lists+=("$root/profiles/ubuntu-codex.packages")
+        upload "$root/profiles/99-image-factory-codex.cfg" /etc/cloud/cloud.cfg.d/99-image-factory-codex.cfg 0644
+        upload "$root/scripts/install-codex.sh" /usr/local/sbin/image-factory-install-codex 0755
         extra+=(
-            --upload "$root/profiles/99-image-factory-codex.cfg:/etc/cloud/cloud.cfg.d/99-image-factory-codex.cfg"
-            --upload "$root/scripts/install-codex.sh:/usr/local/sbin/image-factory-install-codex"
-            --chown 0:0:/usr/local/sbin/image-factory-install-codex
-            --chmod 0755:/usr/local/sbin/image-factory-install-codex
             --run-command /usr/local/sbin/image-factory-install-codex
             --run-command 'cp /var/lib/image-factory/codex-version /var/lib/image-factory/codex-build-version'
         )
@@ -34,9 +41,4 @@ csv=$(IFS=,; echo "${packages[*]}")
 virt-customize --format qcow2 -a "$1" \
     --update --install "$csv" \
     "${extra[@]}" \
-    --upload "$root/profiles/99-image-factory.cfg:/etc/cloud/cloud.cfg.d/99-image-factory.cfg" \
-    --mkdir /var/lib/cloud/scripts/per-instance \
-    --upload "$root/scripts/first-boot.sh:/var/lib/cloud/scripts/per-instance/10-image-factory" \
-    --chown 0:0:/var/lib/cloud/scripts/per-instance/10-image-factory \
-    --chmod 0755:/var/lib/cloud/scripts/per-instance/10-image-factory \
     --run-command 'apt-get clean'
