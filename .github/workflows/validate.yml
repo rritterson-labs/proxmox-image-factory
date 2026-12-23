@@ -19,6 +19,8 @@ jobs:
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
           shellcheck scripts/*.sh
+      - name: Check builder APT sources without downloading packages
+        run: bash scripts/builder-apt.sh check
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
       - name: Validate public user-data against Ubuntu 26.04 cloud-init

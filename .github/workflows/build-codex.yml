@@ -19,9 +19,7 @@ jobs:
           persist-credentials: false
       - name: Prepare ephemeral Linux builder
         run: |
-          sudo apt-get update -o APT::Update::Error-Mode=any
-          sudo apt-get install -y --no-install-recommends \
-            acl gnupg gpgv libguestfs-tools python3-guestfs qemu-system-x86 qemu-utils
+          bash scripts/builder-apt.sh install
           sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
           if [[ -c /dev/kvm ]]; then
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
