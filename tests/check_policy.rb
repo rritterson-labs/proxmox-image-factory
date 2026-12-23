@@ -1,4 +1,4 @@
-# Parse only configuration. Never execute a command from a profile.
+# Parse configuration and require an exact match before exercising the isolated predicate.
 require "yaml"
 
 def config(file)
@@ -25,3 +25,31 @@ raise unless accounts.all? { |user| user.fetch("lock_passwd") }
 raise unless accounts.map { |u| u.fetch("ssh_authorized_keys") } == [
   ["REPLACE_WITH_DOMAIN_CODEX_PUBLIC_KEY"], ["REPLACE_WITH_ADMIN_PUBLIC_KEY"]
 ]
+
+# Exercise the exact allowlisted reboot predicate above in an isolated directory.
+# Substitute only the two marker paths and provide a fake cloud-init on PATH.
+require "tmpdir"
+Dir.mktmpdir do |dir|
+  File.write(File.join(dir, "cloud-init"), <<~'SH')
+    #!/bin/sh
+    [ "$*" = "status --wait" ] || exit 10
+    exit "$STATUS"
+  SH
+  File.chmod(0o700, File.join(dir, "cloud-init"))
+  predicate = power.fetch("condition").last.gsub("/run/", "./")
+  upgraded = File.join(dir, "image-factory-upgraded")
+  reboot = File.join(dir, "reboot-required")
+  [true, false].repeated_permutation(2) do |finished, needed|
+    [[finished, upgraded], [needed, reboot]].each do |present, path|
+      File.write(path, "") if present
+      File.delete(path) if !present && File.exist?(path)
+    end
+    [0, 1, 2].each do |code|
+      env = {"PATH" => dir, "STATUS" => code.to_s}
+      result = system(env, "/bin/sh", "-c", predicate, chdir: dir)
+      unless result == (finished && needed && code.zero?)
+        raise "Unexpected reboot decision for upgraded=#{finished}, required=#{needed}, status=#{code}"
+      end
+    end
+  end
+end
