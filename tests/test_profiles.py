@@ -41,8 +41,10 @@ class Profiles(unittest.TestCase):
             self.assertIn("--format qcow2", args)
             self.assertIn("/var/lib/cloud/scripts/per-instance/10-image-factory", args)
             self.assertIn("qemu-guest-agent", args)
-            for tool in ("build-essential", "golang-go", "npm", "image-factory-install-codex"):
-                self.assertEqual(tool in args, profile == "ubuntu-codex")
+            packages = args.split("--install ")[1].split(" ")[0].split(",")
+            for tool in ("build-essential", "golang-go", "npm"):
+                self.assertEqual(tool in packages, profile == "ubuntu-codex")
+            self.assertEqual("image-factory-install-codex" in args, profile == "ubuntu-codex")
             self.assertNotIn("examples/access", args)
             self.assertIn(f"--write /etc/image-factory-profile:{profile}", args)
             uploads = args.split("--upload ")[1:]

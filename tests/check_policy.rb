@@ -18,8 +18,9 @@ default = config("profiles/99-image-factory-codex.cfg").fetch("system_info").fet
 accounts = config("examples/access.yaml").fetch("users")
 raise unless accounts.map { |u| u.fetch("name") } == %w[codex vmadmin]
 [default, accounts.first].each do |user|
-  raise unless user.fetch("name") == "codex" && user.fetch("sudo").nil? && user.fetch("groups").empty?
+  raise unless user.fetch("name") == "codex" && user.fetch("sudo").nil?
 end
+raise unless default.fetch("groups") == "" && !accounts.first.key?("groups")
 raise unless accounts.last.fetch("sudo") == ["ALL=(ALL:ALL) NOPASSWD:ALL"]
 raise unless accounts.all? { |user| user.fetch("lock_passwd") }
 raise unless accounts.map { |u| u.fetch("ssh_authorized_keys") } == [
@@ -53,3 +54,12 @@ Dir.mktmpdir do |dir|
     end
   end
 end
+
+build = YAML.safe_load(File.read(".github/workflows/build-codex.yml"))
+raise unless (build["on"] || build[true]).keys == ["workflow_dispatch"]
+raise unless build.fetch("permissions") == {"contents" => "read"}
+job = build.fetch("jobs").fetch("candidate")
+raise unless job.fetch("if") == "github.ref == 'refs/heads/main'"
+upload = job.fetch("steps").find { |step| step["id"] == "upload" }.fetch("with")
+raise unless upload.fetch("retention-days") == 3 && upload.fetch("if-no-files-found") == "error"
+raise unless upload.fetch("path").lines.map(&:strip).sort == %w[candidate/SHA256SUMS candidate/manifest.json candidate/ubuntu-codex-26.04-amd64.qcow2]

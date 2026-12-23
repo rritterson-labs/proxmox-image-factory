@@ -4,7 +4,6 @@ users:
   - name: codex
     lock_passwd: true
     shell: /bin/bash
-    groups: []
     sudo: null
     ssh_authorized_keys:
       - "REPLACE_WITH_DOMAIN_CODEX_PUBLIC_KEY"

@@ -41,4 +41,10 @@ csv=$(IFS=,; echo "${packages[*]}")
 virt-customize --format qcow2 -a "$1" \
     --update --install "$csv" \
     "${extra[@]}" \
-    --run-command 'apt-get clean'
+    --no-logfile \
+    --run-command 'set -e
+        apt-get clean
+        rm -rf /root/.npm /var/lib/apt/lists/*
+        rm -f /etc/ssh/ssh_host_* /var/lib/systemd/random-seed
+        if [ ! -L /var/lib/dbus/machine-id ]; then rm -f /var/lib/dbus/machine-id; fi
+        : > /etc/machine-id'
