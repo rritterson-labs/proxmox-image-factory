@@ -2,7 +2,7 @@
 # Run the probe and the builder with the same unprivileged process credentials.
 set -euo pipefail
 case "${1:-}" in
-    check|build|packages|firmware|candidate-boot) ;;
+    check|build|packages|network|firmware|candidate-boot) ;;
     *) exit 2 ;;
 esac
 if [[ -c /dev/kvm && $(stat -c %G /dev/kvm) == kvm && $(id -gn) != kvm ]] &&
@@ -31,6 +31,6 @@ fi
 echo "libguestfs acceleration: $LIBGUESTFS_BACKEND_SETTINGS"
 case "$1" in
     build) exec /usr/bin/python3 scripts/build_candidate.py ;;
-    packages|firmware) exec /usr/bin/python3 scripts/check_guest.py "$1" ;;
+    packages|network|firmware) exec /usr/bin/python3 scripts/check_guest.py "$1" ;;
     candidate-boot) exec bash tests/boot-uefi.sh candidate/ubuntu-codex-26.04-amd64.qcow2 ;;
 esac

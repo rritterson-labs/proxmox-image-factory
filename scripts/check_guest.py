@@ -14,6 +14,8 @@ def check(stage):
         check_disk(disk)
         if stage == "packages":
             customize(disk, check_packages=True)
+        elif stage == "network":
+            run("bash", "tests/boot-uefi.sh", disk, "network")
         elif stage == "firmware":
             expand(disk)
             with appliance(disk, True) as g:

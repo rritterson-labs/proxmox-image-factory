@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [packages, firmware]
+        stage: [packages, firmware, network]
     env:
       LIBGUESTFS_BACKEND: direct
     runs-on: ubuntu-26.04
@@ -88,3 +88,6 @@ jobs:
       - name: Expand signed input and boot twice with q35 and OVMF
         if: matrix.stage == 'firmware'
         run: bash scripts/runner-accel.sh firmware
+      - name: Check NoCloud DHCP and a single policy-driven reboot
+        if: matrix.stage == 'network'
+        run: bash scripts/runner-accel.sh network

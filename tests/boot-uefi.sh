@@ -2,13 +2,28 @@
 # Never boot the input. An isolated overlay owns every guest write.
 set -euo pipefail
 disk=$(realpath "$1")
+root=$(cd "$(dirname "$0")/.." && pwd)
+mode=${2:-firmware}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 qemu-img create -q -f qcow2 -F qcow2 -b "$disk" clone.qcow2
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
-echo 'instance-id: iid-firmware-test' > meta-data
-cat > user-data <<'CLOUD'
+echo "instance-id: iid-$mode-test" > meta-data
+seed=(user-data meta-data)
+nic=none
+if [[ $mode == network ]]; then
+    mac=52:54:00:12:34:56
+    nic="user,model=virtio-net-pci,mac=$mac,restrict=on"
+    sed "s/REPLACE_WITH_VM_MAC/$mac/" "$root/examples/network-config.yaml" > network-config
+    seed+=(network-config)
+    cat "$root/profiles/99-image-factory.cfg" "$root/tests/network-boot.yaml" > user-data
+    first=NETWORK-FIRST-OK
+    second=NETWORK-SECOND-OK
+else
+    first=EFI-FIRST-BOOT
+    second=EFI-SECOND-BOOT
+    cat > user-data <<'CLOUD'
 #cloud-config
 bootcmd:
   - |
@@ -26,7 +41,8 @@ bootcmd:
         systemctl --no-block reboot
     fi
 CLOUD
-genisoimage -quiet -output seed.iso -volid cidata -joliet -rock user-data meta-data
+fi
+genisoimage -quiet -output seed.iso -volid cidata -joliet -rock "${seed[@]}"
 case "$LIBGUESTFS_BACKEND_SETTINGS" in
     force_kvm) accel=kvm cpu=host ;;
     force_tcg) accel=tcg cpu=max ;;
@@ -34,15 +50,15 @@ case "$LIBGUESTFS_BACKEND_SETTINGS" in
 esac
 # Keep guest console output out of the Actions command stream.
 trap 'echo "UEFI probe failed. Checking boot milestones."
-      if grep -aqF EFI-FIRST-BOOT serial.log; then echo "First boot reached"; fi' ERR
-timeout 360s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
-    -display none -serial file:serial.log -monitor none -nic none \
+      if grep -aqF "$first" serial.log; then echo "First boot reached"; fi' ERR
+timeout 540s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
+    -display none -serial file:serial.log -monitor none -nic "$nic" \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=vars.fd -device virtio-scsi-pci,id=scsi0 \
     -drive if=none,id=os,format=qcow2,file=clone.qcow2 \
     -device scsi-hd,drive=os,bus=scsi0.0,bootindex=1 \
     -drive if=none,id=seed,format=raw,readonly=on,file=seed.iso \
     -device scsi-cd,drive=seed,bus=scsi0.0
-grep -aqF 'EFI-FIRST-BOOT' serial.log
-grep -aqF 'EFI-SECOND-BOOT' serial.log
+grep -aqF "$first" serial.log
+grep -aqF "$second" serial.log
 echo 'q35 UEFI boot and reboot passed with distinct kernel boot IDs'
