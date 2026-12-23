@@ -1,0 +1,4 @@
+ca-certificates
+cloud-init
+openssh-server
+qemu-guest-agent

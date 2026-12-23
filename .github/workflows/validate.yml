@@ -1,0 +1,29 @@
+name: Validate image profiles
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check Bash syntax and lint
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          shellcheck scripts/*.sh
+      - name: Lint workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
+      - name: Exercise profiles and signature checks with local fixtures
+        run: |
+          ruby tests/check_policy.rb
+          command -v gpg
+          command -v gpgv
+          python3 -B -m unittest discover -s tests -v

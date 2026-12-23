@@ -1,0 +1,16 @@
+#cloud-config
+# Render privately as Proxmox custom user-data. Never put a private key here.
+users:
+  - name: codex
+    lock_passwd: true
+    shell: /bin/bash
+    groups: []
+    sudo: null
+    ssh_authorized_keys:
+      - "REPLACE_WITH_DOMAIN_CODEX_PUBLIC_KEY"
+  - name: vmadmin
+    lock_passwd: true
+    shell: /bin/bash
+    sudo: ["ALL=(ALL:ALL) NOPASSWD:ALL"]
+    ssh_authorized_keys:
+      - "REPLACE_WITH_ADMIN_PUBLIC_KEY"
