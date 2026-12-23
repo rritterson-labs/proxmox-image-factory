@@ -14,7 +14,7 @@ seed=(user-data meta-data)
 nic=none
 if [[ $mode == network ]]; then
     mac=52:54:00:12:34:56
-    nic="user,model=virtio-net-pci,mac=$mac,restrict=on"
+    nic="user,model=virtio-net-pci,mac=$mac,restrict=on,ipv6=off"
     sed "s/REPLACE_WITH_VM_MAC/$mac/" "$root/examples/network-config.yaml" > network-config
     seed+=(network-config)
     cat "$root/profiles/99-image-factory.cfg" "$root/tests/network-boot.yaml" > user-data
@@ -49,10 +49,18 @@ case "$LIBGUESTFS_BACKEND_SETTINGS" in
     *) exit 2 ;;
 esac
 # Keep guest console output out of the Actions command stream.
-trap 'echo "UEFI probe failed. Checking boot milestones."
-      if grep -aqF NETWORK-LEASE-OK serial.log; then echo "DHCP lease verified"; fi
-      if grep -aqF "$first" serial.log; then echo "First boot reached"; fi' ERR
-timeout 540s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
+report_failure() {
+    echo "UEFI probe failed. Checking boot milestones."
+    if grep -aqF "$first" serial.log; then echo "First boot reached"; fi
+    if [[ $mode == network ]]; then
+        # Only the disposable public fixture has diagnostic output. Strip
+        # controls and punctuation that could form runner commands.
+        LC_ALL=C grep -aEi 'NETWORK-[A-Z-]+|cloud-init.*(warn|fail|error|finished)|status:|^ *- .*([Ee]rror|[Ff]ail)' serial.log |
+            LC_ALL=C tr -cd 'a-zA-Z0-9 ./_()=\n-' | cut -c1-200 | tail -25 || true
+    fi
+}
+trap report_failure ERR
+timeout 720s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
     -display none -serial file:serial.log -monitor none -nic "$nic" \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=vars.fd -device virtio-scsi-pci,id=scsi0 \

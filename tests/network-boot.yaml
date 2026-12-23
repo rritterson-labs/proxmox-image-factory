@@ -1,5 +1,6 @@
 # Appended to the production reboot policy on an uncustomized test overlay.
 # This fixture supplies the success and reboot markers without installing updates.
+hostname: network-test
 bootcmd:
   - |
     set -eu
@@ -29,8 +30,19 @@ bootcmd:
     PY
     echo "$nic" > /run/test-interface
     CHECK
-    if test "$(wc -l < /var/lib/test-boot-ids)" -eq 2; then
-        systemd-run --no-block /bin/sh -ec '
+    if test "$(wc -l < /var/lib/test-boot-ids)" -eq 1; then
+        # Fail promptly on degraded provisioning instead of waiting for QEMU.
+        systemd-run --no-block --expand-environment=no /bin/sh -ec '
+            if cloud-init status --wait; then
+                echo NETWORK-CLOUD-OK > /dev/ttyS0
+            else
+                cloud-init status --long > /dev/ttyS0 || true
+                systemctl --no-block poweroff
+            fi
+        '
+    else
+        echo NETWORK-REBOOT > /dev/ttyS0
+        systemd-run --no-block --expand-environment=no /bin/sh -ec '
             trap "systemctl --no-block poweroff" EXIT
             cloud-init status --wait
             test "$(sort -u /var/lib/test-boot-ids | wc -l)" -eq 2
