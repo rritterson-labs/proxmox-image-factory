@@ -44,6 +44,23 @@ jobs:
             cloud-init schema --config-file /tmp/access.yaml
           ' < examples/access.yaml
 
+  codex-cli:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install and run the current Codex CLI in a disposable Ubuntu environment
+        run: |
+          docker run --rm -i ubuntu:26.04 bash -ec '
+            cat > /tmp/install-codex.sh
+            apt-get -o APT::Update::Error-Mode=any update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates nodejs npm
+            bash /tmp/install-codex.sh
+            test "$(codex --version)" = "$(cat /var/lib/image-factory/codex-version)"
+          ' < scripts/install-codex.sh
+
   guest:
     strategy:
       fail-fast: false

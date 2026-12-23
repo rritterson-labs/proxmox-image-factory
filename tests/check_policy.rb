@@ -64,3 +64,13 @@ raise unless job.fetch("runs-on") == "ubuntu-26.04"
 upload = job.fetch("steps").find { |step| step["id"] == "upload" }.fetch("with")
 raise unless upload.fetch("retention-days") == 3 && upload.fetch("if-no-files-found") == "error"
 raise unless upload.fetch("path").lines.map(&:strip).sort == %w[candidate/SHA256SUMS candidate/manifest.json candidate/ubuntu-codex-26.04-amd64.qcow2]
+
+steps = job.fetch("steps")
+boot = steps.index { |step| step["run"].to_s.include?("runner-accel.sh candidate-boot") }
+raise unless boot && boot < steps.index { |step| step["id"] == "upload" }
+raise unless steps[boot]["run"].include?("sha256sum -c SHA256SUMS")
+validation = YAML.safe_load(File.read(".github/workflows/validate.yml"))
+raise unless (validation["on"] || validation[true]).key?("pull_request")
+strategy = validation.fetch("jobs").fetch("guest").fetch("strategy")
+raise unless strategy.fetch("fail-fast") == false
+raise unless strategy.fetch("matrix").fetch("stage").sort == %w[firmware packages]

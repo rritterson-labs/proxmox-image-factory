@@ -1,6 +1,6 @@
 # Ubuntu 26.04 LTS profiles
 
-The [manual build](manual-deployment.md) produces an unbooted candidate. PR validation checks fixtures, parses both profiles with the installed virt-customize and probes QEMU without booting a guest or creating an image.
+The [manual build](manual-deployment.md) produces an unbooted candidate. PR checks exercise disposable inputs. Only the manual build produces a downloadable candidate.
 
 The Ubuntu 26.04 x64 runner uses Resolute archive and security sources. The [acceleration check](../scripts/runner-accel.sh) asks paused QEMU whether KVM is active and selects the matching libguestfs backend setting. If KVM is unavailable, it checks TCG software emulation and warns about the slower path. The manifest records the selected setting. The runner account and its groups are local to the temporary host.
 
@@ -40,13 +40,19 @@ For a later update, vmadmin runs `sudo /usr/local/sbin/image-factory-install-cod
 Run from the repository root with Bash, Ruby, GnuPG, Python 3, ShellCheck and actionlint installed.
 
 ```sh
-for script in scripts/*.sh; do bash -n "$script" || exit 1; done
-shellcheck scripts/*.sh
+for script in scripts/*.sh tests/*.sh; do bash -n "$script" || exit 1; done
+shellcheck scripts/*.sh tests/*.sh
 actionlint
 ruby tests/check_policy.rb
 python3 -B -m unittest discover -s tests -v
 ```
 
-The validation workflow also checks the public access example with Ubuntu 26.04 cloud-init in a disposable container. The example intentionally contains placeholder keys. Validate the actual keys privately.
+GitHub runs independent checks on Ubuntu 26.04. The two guest jobs each download and authenticate a fresh Canonical cloud disk. They run in parallel and discard their work.
 
-Tests substitute guest commands, use small text fixtures and generate a temporary signing key. The policy test checks the intended YAML fields and exercises the reboot condition with temporary markers and a stub for cloud-init success, failure and degraded status. Actual Ubuntu package availability, merged cloud-init behavior, SSH permissions, disk space and reboot timing require the later [candidate and boot experiments](workplan.md).
+- **validate** runs lint, fixture tests, policy checks and real GnuPG signature checks.
+- **cloud-init** validates the public access example in an Ubuntu container. Validate the real SSH keys privately.
+- **codex-cli** exercises the actual latest CLI installer in a disposable Ubuntu 26.04 container and checks its recorded version.
+- **guest (packages)** checks the installed virt-customize parser, then resolves Ubuntu and npm hosts inside the appliance, checks npm HTTPS access, requires a successful signed APT refresh and simulates installation of the actual Codex package list. It does not install the toolchain.
+- **guest (firmware)** grows the partition and filesystem, checks the EFI fallback loader, then uses an isolated overlay with fresh OVMF variables, q35, VirtIO SCSI and no NIC. NoCloud boot commands require Linux EFI mode and distinct kernel boot IDs on both sides of a reboot.
+
+The manual workflow repeats the firmware test on the compressed, customized candidate before upload. This early boot probe deliberately stops before the first-boot upgrade. Test full provisioning, SSH roles, guest agent, identity and reboot behavior on a [Proxmox clone](manual-deployment.md).

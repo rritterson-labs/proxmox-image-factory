@@ -40,14 +40,19 @@ for list in "${lists[@]}"; do
 done
 # Resolve from inside the same libguestfs appliance used for installation.
 # Only validated Debian package names can enter this command.
+hosts="archive.ubuntu.com security.ubuntu.com"
+if [[ $profile == ubuntu-codex ]]; then hosts+=" registry.npmjs.org"; fi
 # shellcheck disable=SC2016  # Expand host inside the guest.
 preflight='set -e
-    for host in archive.ubuntu.com security.ubuntu.com registry.npmjs.org; do
+    for host in '"$hosts"'; do
         getent ahostsv4 "$host" >/dev/null || { echo "Guest DNS failed for $host" >&2; exit 1; }
     done
     apt-get -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update'
 customize=(virt-customize --network --format qcow2 -a "$1" --no-logfile --run-command "$preflight")
 if [[ ${2:-} == --check-packages ]]; then
+    if [[ $profile == ubuntu-codex ]]; then
+        customize+=(--run-command 'curl -fsS --retry 2 --max-time 30 https://registry.npmjs.org/@openai%2fcodex/latest -o /dev/null')
+    fi
     exec "${customize[@]}" --run-command "apt-get -s install ${packages[*]}"
 fi
 "${customize[@]}" \

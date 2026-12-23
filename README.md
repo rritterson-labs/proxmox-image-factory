@@ -1,12 +1,17 @@
 # Proxmox Image Factory
 
-Tooling under development for preparing versioned VM images for Proxmox VE. The first target is an Ubuntu 26.04 LTS amd64 cloud image with a Codex development profile. A separate private deployment job will turn approved artifacts into site-specific templates.
+Build an Ubuntu 26.04 LTS x86-64 development VM with Codex, Git, GitHub CLI, Go and a compiler toolchain. The download is a compressed QCOW2 disk with 32 GiB of virtual capacity. You can expand it in Proxmox before first boot.
 
-Use [Build Ubuntu Codex candidate](.github/workflows/build-codex.yml) on main or a reviewed repository branch to prepare a compressed 32 GiB virtual disk. Follow the [manual deployment guide](docs/manual-deployment.md) to download, verify and import it within three days. PR validation checks fixtures and builder tools without creating an image. The candidate is unsigned and needs a clone boot test.
+## Build and download
 
-- [Ubuntu profiles](docs/ubuntu.md) describes the inputs, first boot, SSH roles and on-demand updates.
-- [Build and deployment audit](docs/architecture.md) compares Open Images with a small GitHub Actions workflow and identifies what a restricted Proxmox token must prove.
-- [Implementation plan](docs/workplan.md) tracks the first validation PR through template retirement.
-- [Proxmox Actions Runner](https://github.com/rritterson/proxmox-actions-runner) is a separate consumer. An interactive developer image and a disposable CI worker require different software and credentials.
+1. Open [Build Ubuntu Codex candidate](https://github.com/rritterson/proxmox-image-factory/actions/workflows/build-codex.yml). With repository write access, select **Run workflow**, choose a reviewed branch and start the run.
+2. After the build passes, download the artifact from the run summary within three days. Extract it into an empty directory.
+3. Compare the checksums with the run summary. In the extracted folder, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. Check the branch, commit and Codex version in `manifest.json`.
 
-Keep inventories, cluster addresses, job credentials, private keys and installation-specific configuration outside this repository.
+## Deploy on Proxmox
+
+Follow the [manual deployment guide](docs/manual-deployment.md) to import the disk into a stopped **q35** VM with **OVMF (UEFI)** and a persistent EFI disk. Convert the VM to a template before starting it.
+
+Clone the template and configure networking and [SSH access](docs/ubuntu.md#clone-access). Use separate keys for the unprivileged `codex` account and the `vmadmin` administrator. The first boot upgrades Ubuntu and refreshes Codex. Allow for a reboot before checking readiness.
+
+These are unsigned test images. Verify the clone before retiring your previous environment. See [updates and readiness](docs/ubuntu.md#updates-and-readiness) for checks and later CLI updates.

@@ -25,7 +25,9 @@ jobs:
       - name: Verify Canonical release and prepare the disk without booting it
         run: bash scripts/runner-accel.sh build
       - name: Boot and reboot a disposable q35 UEFI overlay
-        run: bash scripts/runner-accel.sh candidate-boot
+        run: |
+          bash scripts/runner-accel.sh candidate-boot
+          (cd candidate && sha256sum -c SHA256SUMS)
       - name: Report compressed disk size
         run: |
           echo "QCOW2 size in bytes: $(stat -c %s candidate/*.qcow2) (32 GiB virtual)" >> "$GITHUB_STEP_SUMMARY"

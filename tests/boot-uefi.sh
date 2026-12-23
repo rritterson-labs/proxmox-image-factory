@@ -14,11 +14,13 @@ bootcmd:
   - |
     set -eu
     test -d /sys/firmware/efi
+    boot_id=$(cat /proc/sys/kernel/random/boot_id)
     if test -f /var/lib/firmware-first-boot; then
+        test "$boot_id" != "$(cat /var/lib/firmware-first-boot)"
         echo EFI-SECOND-BOOT > /dev/ttyS0
         systemctl --no-block poweroff
     else
-        touch /var/lib/firmware-first-boot
+        echo "$boot_id" > /var/lib/firmware-first-boot
         sync
         echo EFI-FIRST-BOOT > /dev/ttyS0
         systemctl --no-block reboot
@@ -31,7 +33,8 @@ case "$LIBGUESTFS_BACKEND_SETTINGS" in
     *) exit 2 ;;
 esac
 # Keep guest console output out of the Actions command stream.
-trap 'tail -40 serial.log 2>/dev/null | sed "s/^/guest | /" || true' ERR
+trap 'echo "UEFI probe failed. Checking boot milestones."
+      if grep -aqF EFI-FIRST-BOOT serial.log; then echo "First boot reached"; fi' ERR
 timeout 360s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
     -display none -serial file:serial.log -monitor none -nic none \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
@@ -40,5 +43,6 @@ timeout 360s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 
     -device scsi-hd,drive=os,bus=scsi0.0,bootindex=1 \
     -drive if=none,id=seed,format=raw,readonly=on,file=seed.iso \
     -device scsi-cd,drive=seed,bus=scsi0.0
-grep -F 'EFI-FIRST-BOOT' serial.log
-grep -F 'EFI-SECOND-BOOT' serial.log
+grep -aqF 'EFI-FIRST-BOOT' serial.log
+grep -aqF 'EFI-SECOND-BOOT' serial.log
+echo 'q35 UEFI boot and reboot passed with distinct kernel boot IDs'
