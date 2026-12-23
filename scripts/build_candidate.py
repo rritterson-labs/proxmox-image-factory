@@ -96,6 +96,25 @@ def grow_root(g):
     g.resize2fs(root)
 
 
+def expand(disk):
+    run("qemu-img", "resize", "-f", "qcow2", disk, str(SIZE))
+    with appliance(disk, False) as g:
+        grow_root(g)
+
+
+def inspect_efi(g):
+    device, = g.list_devices()
+    esp, = [p["part_num"] for p in g.part_list(device)
+            if g.part_get_gpt_type(device, p["part_num"]).lower()
+            == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"]
+    partition, = [p for p in g.list_partitions() if g.part_to_partnum(p) == esp]
+    require(g.vfs_type(partition) == "vfat", "EFI System Partition must be FAT")
+    g.mount_ro(partition, "/")
+    require(g.is_file("/EFI/BOOT/BOOTX64.EFI") and g.filesize("/EFI/BOOT/BOOTX64.EFI") > 0,
+            "Missing x64 UEFI fallback loader")
+    g.umount_all()
+
+
 def inspect_root(g):
     root = g.findfs_label("cloudimg-rootfs")
     g.mount_ro(root, "/")
@@ -138,9 +157,7 @@ def build(work):
     disk = work / "work.qcow2"
     source_hash = download(work, disk)
     check_disk(disk)
-    run("qemu-img", "resize", "-f", "qcow2", disk, str(SIZE))
-    with appliance(disk, False) as g:
-        grow_root(g)
+    expand(disk)
     run("bash", "scripts/customize.sh", disk, env=dict(os.environ, PROFILE="ubuntu-codex"))
     out = work / "candidate"
     out.mkdir()
@@ -148,6 +165,7 @@ def build(work):
     run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "-c", disk, image)
     check_disk(image, final=True)
     with appliance(image, True) as g:
+        inspect_efi(g)
         version = inspect_root(g)
     manifest = dict(image=NAME, virtual_bytes=SIZE, file_bytes=image.stat().st_size,
                     sha256=checksum(image), architecture="amd64", ubuntu="26.04",

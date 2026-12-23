@@ -21,7 +21,7 @@ case "${1:-}" in
     install)
         sudo "${apt[@]}" update -o APT::Update::Error-Mode=any
         sudo "${apt[@]}" install -y --no-install-recommends \
-            acl gnupg gpgv guestfs-tools python3-guestfs qemu-system-x86 qemu-utils
+            dhcpcd-base passt ovmf genisoimage acl gnupg gpgv guestfs-tools python3-guestfs qemu-system-x86 qemu-utils
         ;;
     *) echo "Usage: $0 check|install" >&2; exit 2 ;;
 esac

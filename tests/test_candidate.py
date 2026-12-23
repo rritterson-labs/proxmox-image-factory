@@ -15,12 +15,21 @@ class Candidate(unittest.TestCase):
         g.list_devices.return_value = ["/dev/sda"]
         g.blockdev_getsize64.return_value = 32 * 1024**3
         g.blockdev_getss.return_value = 512
+        g.part_get_gpt_type.side_effect = lambda dev, n: (
+            "C12A7328-F81F-11D2-BA4B-00A0C93EC93B" if n == 15 else "root")
+        g.list_partitions.return_value = ["/dev/sda1", "/dev/sda15"]
         g.part_get_parttype.return_value = "gpt"
         g.findfs_label.return_value = "/dev/sda1"
         g.vfs_type.return_value = "ext4"
-        g.part_to_partnum.return_value = 1
+        g.part_to_partnum.side_effect = lambda path: int(path[8:])
         g.part_list.return_value = [{"part_num": 1, "part_end": 9000},
                                     {"part_num": 15, "part_end": 8000}]
+
+    def test_missing_efi_loader(self):
+        self.g.vfs_type.return_value = "vfat"
+        self.g.is_file.return_value = False
+        with self.assertRaisesRegex(ValueError, "fallback loader"):
+            builder.inspect_efi(self.g)
 
     def test_grow_physical_last_partition(self):
         builder.grow_root(self.g)
@@ -49,6 +58,8 @@ class Candidate(unittest.TestCase):
     @patch.object(builder, "run")
     @patch.object(builder, "inspect_root", return_value="codex-cli example")
     def test_bundle(self, inspect, run, appliance, check, download):
+        self.g.vfs_type.side_effect = ["ext4", "vfat"]
+        self.g.filesize.return_value = 4096
         appliance.return_value.__enter__.return_value = self.g
 
         def fixture(*args, **kwargs):

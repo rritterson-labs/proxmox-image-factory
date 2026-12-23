@@ -2,7 +2,8 @@
 # Operates in-place on a verified disposable copy. Never pass an active VM disk.
 set -euo pipefail
 
-[[ $# == 1 && -f $1 && ! -L $1 ]] || { echo "Expected one working QCOW2 file" >&2; exit 2; }
+[[ $# == 1 || ( $# == 2 && $2 == --check-packages ) ]] || exit 2
+[[ -f $1 && ! -L $1 ]] || { echo "Expected one working QCOW2 file" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 profile=${PROFILE:-ubuntu-codex}
 lists=("$root/profiles/ubuntu-base.packages")
@@ -37,11 +38,22 @@ for list in "${lists[@]}"; do
         packages+=("$name")
     done < "$list"
 done
-csv=$(IFS=,; echo "${packages[*]}")
-virt-customize --format qcow2 -a "$1" \
-    --update --install "$csv" \
+# Resolve from inside the same libguestfs appliance used for installation.
+# Only validated Debian package names can enter this command.
+# shellcheck disable=SC2016  # Expand host inside the guest.
+preflight='set -e
+    for host in archive.ubuntu.com security.ubuntu.com registry.npmjs.org; do
+        getent ahostsv4 "$host" >/dev/null || { echo "Guest DNS failed for $host" >&2; exit 1; }
+    done
+    apt-get -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update'
+customize=(virt-customize --network --format qcow2 -a "$1" --no-logfile --run-command "$preflight")
+if [[ ${2:-} == --check-packages ]]; then
+    exec "${customize[@]}" --run-command "apt-get -s install ${packages[*]}"
+fi
+"${customize[@]}" \
+    --run-command 'DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confnew upgrade' \
+    --run-command "DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confnew install ${packages[*]}" \
     "${extra[@]}" \
-    --no-logfile \
     --run-command 'set -e
         apt-get clean
         rm -rf /root/.npm /var/lib/apt/lists/*
