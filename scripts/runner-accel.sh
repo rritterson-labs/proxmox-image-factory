@@ -5,10 +5,14 @@ case "${1:-}" in
     check|build) ;;
     *) exit 2 ;;
 esac
-if [[ -c /dev/kvm && $(stat -c %G /dev/kvm) == kvm ]] && ! id -nG | tr ' ' '\n' | grep -qx kvm; then
-    sudo usermod -aG kvm "$(id -un)"
-    # Existing Actions shells do not inherit newly added groups.
-    exec sg kvm -c "bash scripts/runner-accel.sh $1"
+if [[ -c /dev/kvm && $(stat -c %G /dev/kvm) == kvm && $(id -gn) != kvm ]] &&
+    ! id -nG | tr ' ' '\n' | grep -qx kvm; then
+    # Test group setup separately so a failed build is never retried as TCG.
+    if command -v sg >/dev/null && sudo usermod -aG kvm "$(id -un)" &&
+        sg kvm -c 'test "$(id -gn)" = kvm'; then
+        exec sg kvm -c "bash scripts/runner-accel.sh $1"
+    fi
+    echo "::warning::Could not activate the KVM group. Probing existing access."
 fi
 
 # Use a paused, diskless QEMU process. Require the reported accelerator, not
