@@ -4,6 +4,8 @@ The [manual build](manual-deployment.md) produces an unbooted candidate. PR chec
 
 The Ubuntu 26.04 x64 runner uses Resolute archive and security sources. The [acceleration check](../scripts/runner-accel.sh) asks paused QEMU whether KVM is active and selects the matching libguestfs backend setting. If KVM is unavailable, it checks TCG software emulation and warns about the slower path. The manifest records the selected setting. The runner account and its groups are local to the temporary host.
 
+The networked builder scopes QEMU user networking to the libguestfs process. On the hosted runner the default appliance received a link-local address without a usable gateway. The builder makes the optional passt probe unavailable on its own PATH so libguestfs selects SLIRP. Guest commands check the route, resolver, required hosts and signed indexes. No DNS or hosts overrides are written into the image.
+
 ## Candidate inputs
 
 Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/releases/resolute/release/), specifically `ubuntu-26.04-server-cloudimg-amd64.img`, `SHA256SUMS` and `SHA256SUMS.gpg` from one release. The [builder](../scripts/build_candidate.py) exports only the pinned [Ubuntu cloud-image signer](https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/) to a temporary keyring and records the exact source SHA-256. Never trust keys supplied alongside an unverified download.

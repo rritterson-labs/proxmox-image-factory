@@ -42,44 +42,26 @@ done
 # Only validated Debian package names can enter this command.
 hosts="archive.ubuntu.com security.ubuntu.com"
 if [[ $profile == ubuntu-codex ]]; then hosts+=" registry.npmjs.org"; fi
-# The temporary appliance may have working TCP but no usable DNS server.
-# Resolve only the public package endpoints on the runner and restore the
-# original hosts file before the disk can leave this process.
-network=(--network --format qcow2 -a "$1" --no-logfile
-    --run-command 'set -e
-        test ! -e /etc/hosts.factory-original
-        cp -p /etc/hosts /etc/hosts.factory-original
-        sha256sum /etc/hosts > /etc/hosts.factory-sha256')
-for host in $hosts; do
-    answers=$(getent ahostsv4 "$host") || { echo "Runner DNS failed for $host" >&2; exit 1; }
-    while read -r ip type _; do
-        [[ $type == STREAM ]] || continue
-        [[ $ip =~ ^[0-9]+(\.[0-9]+){3}$ ]] || exit 1
-        network+=(--append-line "/etc/hosts:$ip $host")
-    done <<< "$answers"
-done
-restore=(--run-command 'set -e
-    mv -f /etc/hosts.factory-original /etc/hosts
-    sha256sum -c /etc/hosts.factory-sha256
-    rm /etc/hosts.factory-sha256')
 # shellcheck disable=SC2016  # Expand host inside the guest.
 preflight='set -e
-    ip -4 route || true
+    ip -4 route
+    grep -q "^nameserver " /etc/resolv.conf || { echo "Missing appliance resolver" >&2; exit 1; }
+    ip -4 route show default | grep -q "via " || { echo "Missing appliance gateway" >&2; exit 1; }
     for host in '"$hosts"'; do
         getent ahostsv4 "$host" >/dev/null || { echo "Guest DNS failed for $host" >&2; exit 1; }
     done
     apt-get -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update'
-customize=(virt-customize "${network[@]}" --run-command "$preflight")
+customize=(virt-customize --network --format qcow2 -a "$1" --no-logfile --run-command "$preflight")
 if [[ ${2:-} == --check-packages ]]; then
     if [[ $profile == ubuntu-codex ]]; then
         customize+=(--run-command 'curl -fsS --retry 2 --max-time 30 https://registry.npmjs.org/@openai%2fcodex/latest -o /dev/null')
     fi
-    exec "${customize[@]}" --run-command "apt-get -s install ${packages[*]}" "${restore[@]}"
+    exec "${customize[@]}" --run-command "apt-get -s install ${packages[*]}"
 fi
 "${customize[@]}" \
     --run-command 'DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confnew upgrade' \
     --run-command "DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confnew install ${packages[*]}" \
-    "${extra[@]}" "${restore[@]}" \
+    "${extra[@]}" \
     --run-command 'set -e
         apt-get clean
         rm -rf /root/.npm /var/lib/apt/lists/*

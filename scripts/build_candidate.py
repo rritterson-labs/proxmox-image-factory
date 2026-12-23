@@ -136,7 +136,7 @@ def inspect_root(g):
     for pattern in ("/etc/ssh/ssh_host_*_key", "/root/.ssh/*", "/home/*/.ssh/*",
                     "/root/.codex/auth.json", "/home/*/.codex/auth.json",
                     "/var/lib/cloud/instances/*", "/var/lib/cloud/seed/*/*",
-                    "/var/lib/systemd/random-seed", "/etc/hosts.factory-original"):
+                    "/var/lib/systemd/random-seed"):
         require(not g.glob_expand(pattern), f"Unexpected guest state matching {pattern}")
     version = g.cat("/var/lib/image-factory/codex-build-version").strip()
     require(version and g.is_file("/usr/local/bin/codex", followsymlinks=True),

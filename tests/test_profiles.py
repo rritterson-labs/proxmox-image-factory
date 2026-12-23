@@ -18,7 +18,6 @@ class Profiles(unittest.TestCase):
         for name in ("dirname", "touch"):
             (self.work / name).symlink_to("/usr/bin/" + name)
         self.stub("virt-customize")
-        self.stub("getent", 'echo "192.0.2.1 STREAM fixture"')
 
     def stub(self, name, body=":"):
         path = self.work / name
@@ -43,8 +42,6 @@ class Profiles(unittest.TestCase):
             self.assertIn("/var/lib/cloud/scripts/per-instance/10-image-factory", args)
             self.assertIn("qemu-guest-agent", args)
             self.assertIn("archive.ubuntu.com security.ubuntu.com", args)
-            self.assertIn("--append-line /etc/hosts:192.0.2.1 archive.ubuntu.com", args)
-            self.assertIn("mv -f /etc/hosts.factory-original /etc/hosts", args)
             self.assertEqual("registry.npmjs.org" in args, profile == "ubuntu-codex")
             self.assertLess(args.index("getent ahostsv4"), args.index("APT::Update::Error-Mode=any"))
             packages = args.split("--force-confnew install ")[1].split(" --")[0].split()
