@@ -21,6 +21,14 @@ jobs:
           shellcheck scripts/*.sh
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
+      - name: Validate public user-data against Ubuntu 26.04 cloud-init
+        run: |
+          docker run --rm -i ubuntu:26.04 sh -ec '
+            cat > /tmp/access.yaml
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cloud-init python3-jsonschema
+            cloud-init schema --config-file /tmp/access.yaml
+          ' < examples/access.yaml
       - name: Exercise profiles and signature checks with local fixtures
         run: |
           ruby tests/check_policy.rb

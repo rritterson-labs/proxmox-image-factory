@@ -45,4 +45,6 @@ ruby tests/check_policy.rb
 python3 -B -m unittest discover -s tests -v
 ```
 
+The validation workflow also checks the public access example with Ubuntu 26.04 cloud-init in a disposable container. The example intentionally contains placeholder keys. Validate the actual keys privately.
+
 Tests substitute guest commands, use small text fixtures and generate a temporary signing key. The policy test checks the intended YAML fields and exercises the reboot condition with temporary markers and a stub for cloud-init success, failure and degraded status. Actual Ubuntu package availability, merged cloud-init behavior, SSH permissions, disk space and reboot timing require the later [candidate and boot experiments](workplan.md).
