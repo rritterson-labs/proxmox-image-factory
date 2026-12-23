@@ -68,7 +68,7 @@ class Verification(unittest.TestCase):
         subprocess.run(gpg + ["--quick-generate-key", "Fixture <test@example.invalid>",
                               "ed25519", "sign", "1d"], check=True)
         self.keyring.write_bytes(subprocess.check_output(gpg + ["--export"]))
-        subprocess.run(gpg + ["--detach-sign", str(self.sums)], check=True)
+        subprocess.run(gpg + ["--output", str(self.root / "SHA256SUMS.gpg"), "--detach-sign", str(self.sums)], check=True)
         self.assertEqual(self.copy(), self.digest)
         self.output.unlink()
         self.sums.write_text(self.entry.replace("*", " "))
