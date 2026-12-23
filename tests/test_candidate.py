@@ -1,0 +1,67 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+from scripts import build_candidate as builder
+
+
+class Candidate(unittest.TestCase):
+    def setUp(self):
+        g = self.g = MagicMock()
+        g.list_devices.return_value = ["/dev/sda"]
+        g.blockdev_getsize64.return_value = 32 * 1024**3
+        g.blockdev_getss.return_value = 512
+        g.part_get_parttype.return_value = "gpt"
+        g.findfs_label.return_value = "/dev/sda1"
+        g.vfs_type.return_value = "ext4"
+        g.part_to_partnum.return_value = 1
+        g.part_list.return_value = [{"part_num": 1, "part_end": 9000},
+                                    {"part_num": 15, "part_end": 8000}]
+
+    def test_grow_physical_last_partition(self):
+        builder.grow_root(self.g)
+        self.g.part_resize.assert_called_once_with("/dev/sda", 1, 67106815)
+        self.g.resize2fs.assert_called_once_with("/dev/sda1")
+
+    def test_refuse_trailing_partition(self):
+        self.g.part_list.return_value.reverse()
+        self.g.part_list.return_value[0]["part_end"] = 10000
+        with self.assertRaises(ValueError):
+            builder.grow_root(self.g)
+        self.g.part_resize.assert_not_called()
+
+    def test_invalid_output(self):
+        for info in ({"virtual-size": 123}, {"backing-filename": "parent"}):
+            with patch.object(builder.subprocess, "check_output",
+                              return_value=json.dumps(dict(info, format="qcow2"))):
+                with self.assertRaises(ValueError):
+                    builder.check_disk("fixture", final=True)
+
+    @patch.dict(os.environ, GITHUB_SHA="abc", GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="2")
+    @patch.object(builder, "download", return_value="source-digest")
+    @patch.object(builder, "check_disk")
+    @patch.object(builder, "appliance")
+    @patch.object(builder, "run")
+    @patch.object(builder, "inspect_root", return_value="codex-cli example")
+    def test_bundle(self, inspect, run, appliance, check, download):
+        appliance.return_value.__enter__.return_value = self.g
+
+        def fixture(*args, **kwargs):
+            if args[:2] == ("qemu-img", "convert"):
+                args[-1].write_bytes(b"fixture")
+
+        run.side_effect = fixture
+        with tempfile.TemporaryDirectory() as directory:
+            out = builder.build(Path(directory))
+            check.assert_called_with(out / builder.NAME, final=True)
+            meta = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(meta["source_sha256"], "source-digest")
+            self.assertEqual(meta["virtual_bytes"], 32 * 1024**3)
+            self.assertEqual(meta["file_bytes"], 7)
+            for name in (builder.NAME, "manifest.json"):
+                digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
+                self.assertIn(f"{digest}  {name}\n", (out / "SHA256SUMS").read_text())

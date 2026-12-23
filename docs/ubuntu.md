@@ -1,10 +1,10 @@
 # Ubuntu 26.04 LTS profiles
 
-This is a validation-stage implementation. No job downloads, builds, boots, signs or publishes an image. The validation runner OS is independent of the guest OS.
+The [manual build](manual-deployment.md) produces an unbooted candidate. Pull requests only exercise fixtures. The validation runner OS is independent of the guest OS.
 
 ## Candidate inputs
 
-Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/releases/resolute/release/), specifically `ubuntu-26.04-server-cloudimg-amd64.img`, `SHA256SUMS` and `SHA256SUMS.gpg` from one release. The future builder must obtain a dedicated, independently trusted cloud-image keyring and record the release serial. Never trust keys supplied alongside an unverified download.
+Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/releases/resolute/release/), specifically `ubuntu-26.04-server-cloudimg-amd64.img`, `SHA256SUMS` and `SHA256SUMS.gpg` from one release. The [builder](../scripts/build_candidate.py) exports only the pinned [Ubuntu cloud-image signer](https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/) to a temporary keyring and records the exact source SHA-256. Never trust keys supplied alongside an unverified download.
 
 [verified_copy.py](../scripts/verified_copy.py) accepts a local release directory, keyring and new output path. It verifies the detached signature and matching digest before exposing a working copy. Keep the source immutable. The [customization hook](../scripts/customize.sh) takes one verified working file and modifies it in place. Throw away that copy on any failure. Never use a live disk.
 
@@ -20,7 +20,7 @@ All uploaded scripts and policy files must belong to root in the guest. The hook
 Supply both public keys through Proxmox NoCloud custom user-data. Render [access.yaml](../examples/access.yaml) privately for each deployment. Reject any remaining placeholder, duplicate key, malformed key or unexpected account before starting a clone. Attach the rendered snippet as the user portion of cicustom. Leave network and metadata generation to Proxmox. A custom user file replaces generated user-data, so include both keys in the file. Disable ciupgrade to avoid duplicate package processing if using generated data later.
 
 - **codex** has no sudo rules or privileged supplemental groups. Select one of three SSH login public keys by domain (development, general administration or Phase 3A).
-- **vmadmin** has passwordless sudo and one separate administrator public key shared across those domains. Its private key grants root-equivalent access across all of them. Keep it on the administrator's client, protect it with a passphrase or hardware, disable agent forwarding and rotate all copies together.
+- **vmadmin** has passwordless sudo and one separate administrator public key shared across those domains. Its private key grants root-equivalent access across all of them. Keep it on the administrator's client, restrict access to each local copy, disable agent forwarding and rotate all copies together.
 - Keep login keys separate from each VM's unique SSH host keys. Do not bake any site keys, account tokens, Git credentials or Codex sessions into the image. A future private deployment hook can handle account enrollment after validation.
 
 ## Updates and readiness
