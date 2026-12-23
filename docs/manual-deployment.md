@@ -2,9 +2,9 @@
 
 ## Build and download
 
-1. After merge, open **Actions → Build Ubuntu Codex candidate → Run workflow**. Select **main**. Only a manual dispatch on main runs the builder. No cluster access or repository secrets are required.
+1. Open **Actions → Build Ubuntu Codex candidate → Run workflow**. Select **main** or a reviewed branch in this repository for pre-merge testing. Verify the selected branch and commit before using its artifact. Only explicit branch dispatches build candidates. Tags and automatic PR events cannot start this job. No cluster access or repository secrets are required.
 2. Check the successful run's commit and summary. Download the artifact while signed in within three days, then unzip it into an empty directory. Treat the contents as public. Never add keys, private user-data or tokens to this workflow.
-3. Compare the two hashes in SHA256SUMS with the run summary. From the extracted folder run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. Both files must pass. Check the commit, source digest, Codex version and disk sizes in manifest.json. The candidate is unsigned. These hashes detect transfer errors and do not independently establish trust in the workflow.
+3. Compare the two hashes in SHA256SUMS with the run summary. From the extracted folder run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. Both files must pass. Check the ref, commit, acceleration mode, source digest, Codex version and disk sizes in manifest.json. The candidate is unsigned. These hashes detect transfer errors and do not independently establish trust in the workflow.
 4. The compressed QCOW2 has a virtual capacity of 32 GiB. Use the size in the summary to plan staging space. Allow for the expanded disk on the destination. Keep a verified local copy if you need it after expiry.
 
 ## Import without starting the template

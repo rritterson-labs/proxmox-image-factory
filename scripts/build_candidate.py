@@ -153,6 +153,7 @@ def build(work):
                     sha256=checksum(image), architecture="amd64", ubuntu="26.04",
                     profile="ubuntu-codex", codex=version, source=SOURCE + IMAGE,
                     source_sha256=source_hash, signer=SIGNER, commit=os.environ["GITHUB_SHA"],
+                    ref=os.environ["GITHUB_REF"], acceleration=os.environ["LIBGUESTFS_BACKEND_SETTINGS"],
                     run_id=os.environ["GITHUB_RUN_ID"], run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                     elapsed_seconds=round(time.monotonic() - start))
     meta = out / "manifest.json"

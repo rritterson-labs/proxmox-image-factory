@@ -41,7 +41,8 @@ class Candidate(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder.check_disk("fixture", final=True)
 
-    @patch.dict(os.environ, GITHUB_SHA="abc", GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="2")
+    @patch.dict(os.environ, GITHUB_SHA="abc", GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="2",
+                GITHUB_REF="refs/heads/test", LIBGUESTFS_BACKEND_SETTINGS="force_kvm")
     @patch.object(builder, "download", return_value="source-digest")
     @patch.object(builder, "check_disk")
     @patch.object(builder, "appliance")
@@ -62,6 +63,8 @@ class Candidate(unittest.TestCase):
             self.assertEqual(meta["source_sha256"], "source-digest")
             self.assertEqual(meta["virtual_bytes"], 32 * 1024**3)
             self.assertEqual(meta["file_bytes"], 7)
+            self.assertEqual(meta["ref"], "refs/heads/test")
+            self.assertEqual(meta["acceleration"], "force_kvm")
             for name in (builder.NAME, "manifest.json"):
                 digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
                 self.assertIn(f"{digest}  {name}\n", (out / "SHA256SUMS").read_text())

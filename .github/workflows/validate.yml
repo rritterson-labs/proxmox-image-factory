@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   validate:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -17,10 +17,16 @@ jobs:
           persist-credentials: false
       - name: Check Bash syntax and lint
         run: |
-          for script in scripts/*.sh; do bash -n "$script"; done
-          shellcheck scripts/*.sh
+          for script in scripts/*.sh tests/*.sh; do bash -n "$script"; done
+          shellcheck scripts/*.sh tests/*.sh
       - name: Check builder APT sources without downloading packages
         run: bash scripts/builder-apt.sh check
+      - name: Check host tools without building an image
+        run: |
+          bash scripts/builder-apt.sh install
+          /usr/bin/python3 -c 'import guestfs'
+          bash tests/check-customize.sh
+          bash scripts/runner-accel.sh check
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
       - name: Validate public user-data against Ubuntu 26.04 cloud-init

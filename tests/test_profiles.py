@@ -50,9 +50,9 @@ class Profiles(unittest.TestCase):
             uploads = args.split("--upload ")[1:]
             self.assertEqual(len(uploads), 4 if profile == "ubuntu-codex" else 2)
             for upload in uploads:
-                dest = upload.split(" --chown")[0].rsplit(":", 1)[1]
+                dest = upload.split(" --run-command")[0].rsplit(":", 1)[1]
                 mode = "0644" if dest.endswith(".cfg") else "0755"
-                self.assertIn(f"--chown 0:0:{dest} --chmod {mode}:{dest}", upload)
+                self.assertIn(f"--run-command chown 0:0 -- '{dest}' --chmod {mode}:{dest}", upload)
 
     def test_invalid_profile(self):
         self.assertNotEqual(self.customize("../../other").returncode, 0)

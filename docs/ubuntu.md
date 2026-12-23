@@ -2,6 +2,8 @@
 
 The [manual build](manual-deployment.md) produces an unbooted candidate. Pull requests only exercise fixtures. The validation runner OS is independent of the guest OS.
 
+The Ubuntu 26.04 x64 runner uses Resolute archive and security sources. The [acceleration check](../scripts/runner-accel.sh) asks paused QEMU whether KVM is active and selects the matching libguestfs backend setting. If KVM is unavailable, it checks TCG software emulation and warns about the slower path. The manifest records the selected setting. The runner account and its groups are local to the temporary host.
+
 ## Candidate inputs
 
 Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/releases/resolute/release/), specifically `ubuntu-26.04-server-cloudimg-amd64.img`, `SHA256SUMS` and `SHA256SUMS.gpg` from one release. The [builder](../scripts/build_candidate.py) exports only the pinned [Ubuntu cloud-image signer](https://ubuntu.com/docs/public-images/public-images-how-to/verify-image-checksum/) to a temporary keyring and records the exact source SHA-256. Never trust keys supplied alongside an unverified download.
@@ -13,7 +15,7 @@ Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/release
 | ubuntu-base | [Base packages](../profiles/ubuntu-base.packages), including SSH, cloud-init and QEMU guest agent. Supply a separate user policy. |
 | ubuntu-codex (default) | Base plus [development tools](../profiles/ubuntu-codex.packages), including compilers, Go, Node/npm, Git, gh and Python venv. Includes the CLI and restricted default account policy. |
 
-All uploaded scripts and policy files must belong to root in the guest. The hook explicitly sets mode 0755 on scripts and 0644 on policy files because [virt-customize preserves source ownership](https://libguestfs.org/virt-customize.1.html#upload-FILE:DEST). Verify the numeric ownership and modes on the candidate before deployment. The build writes the selected profile to `/etc/image-factory-profile`. A missing or invalid profile fails first-boot provisioning. A Codex guest must successfully run the installer even if its build already includes a working CLI.
+All uploaded scripts and policy files must belong to root in the guest. The hook runs guest chown immediately after each upload to avoid the version-dependent --chown parser, then explicitly sets mode 0755 on scripts and 0644 on policy files because [virt-customize preserves source ownership](https://libguestfs.org/virt-customize.1.html#upload-FILE:DEST). Verify the numeric ownership and modes on the candidate before deployment. The build writes the selected profile to `/etc/image-factory-profile`. A missing or invalid profile fails first-boot provisioning. A Codex guest must successfully run the installer even if its build already includes a working CLI.
 
 ## Clone access
 

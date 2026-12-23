@@ -11,7 +11,7 @@ lists=("$root/profiles/ubuntu-base.packages")
 extra=(--mkdir /usr/local/sbin --write "/etc/image-factory-profile:$profile")
 upload() {
     local source=$1 dest=$2 mode=$3
-    extra+=(--upload "$source:$dest" --chown "0:0:$dest" --chmod "$mode:$dest")
+    extra+=(--upload "$source:$dest" --run-command "chown 0:0 -- '$dest'" --chmod "$mode:$dest")
 }
 upload "$root/profiles/99-image-factory.cfg" /etc/cloud/cloud.cfg.d/99-image-factory.cfg 0644
 extra+=(--mkdir /var/lib/cloud/scripts/per-instance)
