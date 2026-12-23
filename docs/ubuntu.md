@@ -1,0 +1,46 @@
+# Ubuntu 26.04 LTS profiles
+
+This is a validation-stage implementation. No job downloads, builds, boots, signs or publishes an image. The validation runner OS is independent of the guest OS.
+
+## Candidate inputs
+
+Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/releases/resolute/release/), specifically `ubuntu-26.04-server-cloudimg-amd64.img`, `SHA256SUMS` and `SHA256SUMS.gpg` from one release. The future builder must obtain a dedicated, independently trusted cloud-image keyring and record the release serial. Never trust keys supplied alongside an unverified download.
+
+[verified_copy.py](../scripts/verified_copy.py) accepts a local release directory, keyring and new output path. It verifies the detached signature and matching digest before exposing a working copy. Keep the source immutable. The [customization hook](../scripts/customize.sh) takes one verified working file and modifies it in place. Throw away that copy on any failure. Never use a live disk.
+
+| PROFILE | Contents |
+| --- | --- |
+| ubuntu-base | [Base packages](../profiles/ubuntu-base.packages), including SSH, cloud-init and QEMU guest agent. Supply a separate user policy. |
+| ubuntu-codex (default) | Base plus [development tools](../profiles/ubuntu-codex.packages), including compilers, Go, Node/npm, Git, gh and Python venv. Includes the CLI and restricted default account policy. |
+
+## Clone access
+
+Supply both public keys through Proxmox NoCloud custom user-data. Render [access.yaml](../examples/access.yaml) privately for each deployment. Reject any remaining placeholder, duplicate key, malformed key or unexpected account before starting a clone. Attach the rendered snippet as the user portion of cicustom. Leave network and metadata generation to Proxmox. A custom user file replaces generated user-data, so include both keys in the file. Disable ciupgrade to avoid duplicate package processing if using generated data later.
+
+- **codex** has no sudo rules or privileged supplemental groups. Select one of three SSH login public keys by domain (development, general administration or Phase 3A).
+- **vmadmin** has passwordless sudo and one separate administrator public key shared across those domains. Its private key grants root-equivalent access across all of them. Keep it on the administrator's client, protect it with a passphrase or hardware, disable agent forwarding and rotate all copies together.
+- Keep login keys separate from each VM's unique SSH host keys. Do not bake any site keys, account tokens, Git credentials or Codex sessions into the image. A future private deployment hook can handle account enrollment after validation.
+
+## Updates and readiness
+
+The [installer](../scripts/install-codex.sh) resolves `@openai/codex@latest` at image customization and again during first boot. The template records the original CLI version in `/var/lib/image-factory/codex-build-version`. The latest successful install writes `/var/lib/image-factory/codex-version`. This intentionally allows two clones of the same template to run different CLI versions. The npm install runs as root and depends on the registry and platform package being available.
+
+The [cloud-init per-instance script](../scripts/first-boot.sh) runs a strict APT index refresh and noninteractive full-upgrade before refreshing Codex. Package removals are possible. Allow outbound access to the configured APT and npm sources. Preserve the per-instance script if cleaning the image. Never boot the sealed template. A changed NoCloud instance ID can run initialization again.
+
+The [reboot policy](../profiles/99-image-factory.cfg) requests one reboot only after the upgrade marker exists, a reboot is required and cloud-init reports success. The marker lives in /run and disappears at reboot. On error, inspect cloud-init logs and reject the clone. SSH or guest-agent connectivity alone cannot establish readiness. Wait for cloud-init completion and any requested reboot, reconnect, then check versions, login roles and host identities before handing the VM to an operator.
+
+For a later update, vmadmin runs `sudo /usr/local/sbin/image-factory-install-codex`. There is no periodic CLI updater.
+
+## Validation
+
+Run from the repository root with Bash, Ruby, GnuPG, Python 3, ShellCheck and actionlint installed.
+
+```sh
+for script in scripts/*.sh; do bash -n "$script" || exit 1; done
+shellcheck scripts/*.sh
+actionlint
+ruby tests/check_policy.rb
+python3 -B -m unittest discover -s tests -v
+```
+
+Tests substitute guest commands, use small text fixtures and generate a temporary signing key. The policy test checks the intended YAML fields. Actual Ubuntu package availability, merged cloud-init behavior, SSH permissions, disk space and reboot timing require the later [candidate and boot experiments](workplan.md).

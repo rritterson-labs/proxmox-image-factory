@@ -1,0 +1,12 @@
+curl
+gh
+git
+jq
+nodejs
+npm
+python3-venv
+ripgrep
+tmux
+unzip
+build-essential
+golang-go
