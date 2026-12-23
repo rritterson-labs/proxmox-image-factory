@@ -41,8 +41,11 @@ class Profiles(unittest.TestCase):
             self.assertIn("--format qcow2", args)
             self.assertIn("/var/lib/cloud/scripts/per-instance/10-image-factory", args)
             self.assertIn("qemu-guest-agent", args)
-            self.assertIn("archive.ubuntu.com security.ubuntu.com", args)
-            self.assertEqual("registry.npmjs.org" in args, profile == "ubuntu-codex")
+            hosts = args.split("for host in ", 1)[1].split("; do", 1)[0].split()
+            expected = ["archive.ubuntu.com", "security.ubuntu.com"]
+            if profile == "ubuntu-codex":
+                expected.append("registry.npmjs.org")
+            self.assertEqual(hosts, expected)
             self.assertLess(args.index("getent ahostsv4"), args.index("APT::Update::Error-Mode=any"))
             packages = args.split("--force-confnew install ")[1].split(" --")[0].split()
             for tool in ("build-essential", "golang-go", "npm"):

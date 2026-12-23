@@ -8,7 +8,9 @@ bootcmd:
     echo "$boot_id" >> /var/lib/test-boot-ids
     cat > /run/check-network <<'CHECK'
     set -eu
-    nic=$(ip -4 route show default | cut -d ' ' -f 5)
+    # Restricted QEMU DHCP omits the gateway. Check the on-link route
+    # to its DHCP server without enabling guest access to the Internet.
+    nic=$(ip -4 route get 10.0.2.2 | awk 'NR == 1 && $2 == "dev" {print $3}')
     test -n "$nic"
     test "$nic" != eth0
     test "$(cat "/sys/class/net/$nic/address")" = "52:54:00:12:34:56"
