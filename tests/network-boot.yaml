@@ -14,6 +14,8 @@ bootcmd:
     nic=$(ip -4 route get 10.0.2.2 | awk 'NR == 1 && $2 == "dev" {print $3}')
     test -n "$nic"
     test "$nic" != eth0
+    ip -4 route show default dev "$nic" | grep -q '^default via 10\.0\.2\.2 '
+    resolvectl dns "$nic" | grep -Fq '10.0.2.3'
     test "$(cat "/sys/class/net/$nic/address")" = "52:54:00:12:34:56"
     ip -4 -o addr show dev "$nic" scope global dynamic | grep -q 'inet 10\.0\.2\.'
     echo NETWORK-LEASE-OK > /dev/ttyS0

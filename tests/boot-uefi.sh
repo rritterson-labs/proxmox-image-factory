@@ -16,6 +16,16 @@ if [[ $mode == network ]]; then
     mac=52:54:00:12:34:56
     nic="user,model=virtio-net-pci,mac=$mac,restrict=on,ipv6=off"
     sed "s/REPLACE_WITH_VM_MAC/$mac/" "$root/examples/network-config.yaml" > network-config
+    # Restricted SLIRP omits DHCP router and DNS options. Exercise the
+    # site's static override path for networkd-wait-online --dns while
+    # retaining restrict=on. No external resolution is required.
+    cat >> network-config <<'NET'
+    nameservers:
+      addresses: [10.0.2.3]
+    routes:
+      - to: default
+        via: 10.0.2.2
+NET
     seed+=(network-config)
     cat "$root/profiles/99-image-factory.cfg" "$root/tests/network-boot.yaml" > user-data
     first=NETWORK-FIRST-OK
@@ -55,12 +65,12 @@ report_failure() {
     if [[ $mode == network ]]; then
         # Only the disposable public fixture has diagnostic output. Strip
         # controls and punctuation that could form runner commands.
-        LC_ALL=C grep -aEi 'NETWORK-[A-Z-]+|cloud-init.*(warn|fail|error|finished)|status:|^ *- .*([Ee]rror|[Ff]ail)' serial.log |
+        LC_ALL=C grep -aE 'NETWORK-(LEASE-OK|FIRST-OK|REBOOT|SECOND-OK|CLOUD-OK)|cloud-init.*(WARNING|[Ff]ail|ERROR|finished)|status:|^ *- .*([Ee]rror|[Ff]ail)' serial.log |
             LC_ALL=C tr -cd 'a-zA-Z0-9 ./_()=\n-' | cut -c1-200 | tail -25 || true
     fi
 }
 trap report_failure ERR
-timeout 720s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
+timeout 540s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
     -display none -serial file:serial.log -monitor none -nic "$nic" \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=vars.fd -device virtio-scsi-pci,id=scsi0 \
