@@ -25,6 +25,23 @@ class Candidate(unittest.TestCase):
         g.part_list.return_value = [{"part_num": 1, "part_end": 9000},
                                     {"part_num": 15, "part_end": 8000}]
 
+    def test_network_selection_is_scoped_even_on_failure(self):
+        original = os.environ["PATH"]
+        paths = []
+
+        def fail(*args, env):
+            self.assertIn("--check-packages", args)
+            probe = Path(env["PATH"].split(os.pathsep)[0]) / "passt"
+            self.assertTrue(os.access(probe, os.X_OK))
+            self.assertEqual(os.environ["PATH"], original)
+            paths.append(probe)
+            raise RuntimeError("probe failure")
+
+        with patch.object(builder, "run", side_effect=fail):
+            with self.assertRaisesRegex(RuntimeError, "probe failure"):
+                builder.customize("fixture", check_packages=True)
+        self.assertFalse(paths[0].parent.exists())
+
     def test_missing_efi_loader(self):
         self.g.vfs_type.return_value = "vfat"
         self.g.is_file.return_value = False

@@ -152,13 +152,26 @@ def checksum(path):
     return digest.hexdigest()
 
 
+def customize(disk, *, check_packages=False):
+    # libguestfs 1.58 probes "passt --help" and selects QEMU user networking
+    # when unavailable. Only change PATH for this child, never the host or disk.
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "passt"
+        probe.write_text("#!/bin/sh\nexit 127\n")
+        probe.chmod(0o700)
+        env = dict(os.environ, PROFILE="ubuntu-codex",
+                   PATH=directory + os.pathsep + os.environ["PATH"])
+        args = ["--check-packages"] if check_packages else []
+        run("bash", "scripts/customize.sh", disk, *args, env=env)
+
+
 def build(work):
     start = time.monotonic()
     disk = work / "work.qcow2"
     source_hash = download(work, disk)
     check_disk(disk)
     expand(disk)
-    run("bash", "scripts/customize.sh", disk, env=dict(os.environ, PROFILE="ubuntu-codex"))
+    customize(disk)
     out = work / "candidate"
     out.mkdir()
     image = out / NAME

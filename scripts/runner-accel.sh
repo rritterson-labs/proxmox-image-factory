@@ -29,15 +29,6 @@ else
     export LIBGUESTFS_BACKEND_SETTINGS=force_tcg
 fi
 echo "libguestfs acceleration: $LIBGUESTFS_BACKEND_SETTINGS"
-# Select QEMU user networking for networked libguestfs operations only.
-# libguestfs 1.58 probes "passt --help" and falls back to SLIRP when absent.
-# Avoid changing the host package installation or the guest configuration.
-if [[ $1 == packages || $1 == build ]]; then
-    netdir=$(mktemp -d)
-    printf '#!/bin/sh\nexit 127\n' > "$netdir/passt"
-    chmod 700 "$netdir/passt"
-    export PATH="$netdir:$PATH"
-fi
 case "$1" in
     build) exec /usr/bin/python3 scripts/build_candidate.py ;;
     packages|firmware) exec /usr/bin/python3 scripts/check_guest.py "$1" ;;

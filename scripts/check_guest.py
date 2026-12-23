@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from build_candidate import download, check_disk, expand, run, inspect_efi, appliance
+from build_candidate import customize, download, check_disk, expand, run, inspect_efi, appliance
 
 
 def check(stage):
@@ -13,7 +13,7 @@ def check(stage):
         download(work, disk)
         check_disk(disk)
         if stage == "packages":
-            run("bash", "scripts/customize.sh", disk, "--check-packages")
+            customize(disk, check_packages=True)
         elif stage == "firmware":
             expand(disk)
             with appliance(disk, True) as g:
