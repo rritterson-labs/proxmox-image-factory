@@ -1,0 +1,64 @@
+# Appended to the production reboot policy on an uncustomized test overlay.
+# This fixture supplies the success and reboot markers without installing updates.
+hostname: network-test
+bootcmd:
+  - |
+    set -eu
+    test -d /sys/firmware/efi
+    boot_id=$(cat /proc/sys/kernel/random/boot_id)
+    echo "$boot_id" >> /var/lib/test-boot-ids
+    cat > /run/check-network <<'CHECK'
+    set -eu
+    # Restricted QEMU DHCP omits the gateway. Check the on-link route
+    # to its DHCP server without enabling guest access to the Internet.
+    nic=$(ip -4 route get 10.0.2.2 | awk 'NR == 1 && $2 == "dev" {print $3}')
+    test -n "$nic"
+    test "$nic" != eth0
+    ip -4 route show default dev "$nic" | grep -q '^default via 10\.0\.2\.2 '
+    resolvectl dns "$nic" | grep -Fq '10.0.2.3'
+    test "$(cat "/sys/class/net/$nic/address")" = "52:54:00:12:34:56"
+    ip -4 -o addr show dev "$nic" scope global dynamic | grep -q 'inet 10\.0\.2\.'
+    echo NETWORK-LEASE-OK > /dev/ttyS0
+    # DHCP alone also works with cloud-init fallback when the seed is missing.
+    python3 - <<'PY'
+    import subprocess
+    import yaml
+    config = yaml.safe_load(subprocess.check_output(["netplan", "get"]))
+    nic = config["network"]["ethernets"]["primary"]
+    if not (nic["match"]["macaddress"] == "52:54:00:12:34:56"
+            and nic["dhcp4"] is True and nic["dhcp-identifier"] == "mac"
+            and "set-name" not in nic):
+        raise SystemExit("Unexpected effective network settings")
+    PY
+    echo "$nic" > /run/test-interface
+    CHECK
+    if test "$(wc -l < /var/lib/test-boot-ids)" -eq 1; then
+        # Fail promptly on degraded provisioning instead of waiting for QEMU.
+        systemd-run --no-block --expand-environment=no /bin/sh -ec '
+            if cloud-init status --wait; then
+                echo NETWORK-CLOUD-OK > /dev/ttyS0
+            else
+                cloud-init status --long > /dev/ttyS0 || true
+                systemctl --no-block poweroff
+            fi
+        '
+    else
+        echo NETWORK-REBOOT > /dev/ttyS0
+        systemd-run --no-block --expand-environment=no /bin/sh -ec '
+            trap "systemctl --no-block poweroff" EXIT
+            cloud-init status --wait
+            test "$(sort -u /var/lib/test-boot-ids | wc -l)" -eq 2
+            test ! -e /run/image-factory-upgraded
+            sh /run/check-network
+            cmp /var/lib/test-first-interface /run/test-interface
+            echo NETWORK-SECOND-OK > /dev/ttyS0
+        '
+    fi
+runcmd:
+  - |
+    set -eu
+    test "$(wc -l < /var/lib/test-boot-ids)" -eq 1
+    sh /run/check-network || { systemctl --no-block poweroff; exit 1; }
+    cp /run/test-interface /var/lib/test-first-interface
+    touch /run/image-factory-upgraded /run/reboot-required
+    echo NETWORK-FIRST-OK > /dev/ttyS0

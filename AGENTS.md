@@ -6,4 +6,4 @@ Keep README.md focused on human instructions for building, verifying and deployi
 - Keep candidate builds manually dispatched with read-only repository permissions. PR checks may use disposable signed Ubuntu inputs and test overlays. Do not publish images from PR validation, connect to Proxmox or deploy from public jobs.
 - Preserve Canonical signature verification, guest ownership checks and isolation between codex and vmadmin. Never boot or customize a live disk. Boot only disposable overlays for automated tests.
 - Run the [local checks](docs/ubuntu.md#validation) and inspect every GitHub validation job. Include a regression check for any build failure. Distinguish fixture, package simulation, firmware and full candidate results in reports.
-- Keep the [implementation plan](docs/workplan.md) current. The [CI runner project](https://github.com/rritterson/proxmox-actions-runner) is a separate consumer.
+- Keep the [implementation plan](docs/workplan.md) current. The [CI runner project](https://github.com/rritterson-labs/proxmox-actions-runner) is a separate consumer.

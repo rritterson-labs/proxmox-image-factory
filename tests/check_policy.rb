@@ -73,4 +73,13 @@ validation = YAML.safe_load(File.read(".github/workflows/validate.yml"))
 raise unless (validation["on"] || validation[true]).key?("pull_request")
 strategy = validation.fetch("jobs").fetch("guest").fetch("strategy")
 raise unless strategy.fetch("fail-fast") == false
-raise unless strategy.fetch("matrix").fetch("stage").sort == %w[firmware packages]
+raise unless strategy.fetch("matrix").fetch("stage").sort == %w[firmware network packages]
+
+network = YAML.safe_load(File.read("examples/network-config.yaml"))
+raise unless network.fetch("version") == 2
+raise unless network.fetch("ethernets") == {
+  "primary" => {"match" => {"macaddress" => "REPLACE_WITH_VM_MAC"},
+                "dhcp4" => true, "dhcp-identifier" => "mac"}
+}
+seed = YAML.safe_load(File.read("profiles/99-image-factory.cfg") + File.read("tests/network-boot.yaml"))
+raise unless seed.fetch("power_state") == power && seed.key?("bootcmd") && seed.key?("runcmd")

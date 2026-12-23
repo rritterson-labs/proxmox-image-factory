@@ -7,7 +7,7 @@
 3. Compare the two hashes in SHA256SUMS with the run summary. From the extracted folder run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. Both files must pass. Check the ref, commit, acceleration mode, source digest, Codex version and disk sizes in manifest.json. The candidate is unsigned. These hashes detect transfer errors and do not independently establish trust in the workflow.
 4. The compressed QCOW2 has a virtual capacity of 32 GiB. Use the size in the summary to plan staging space. Allow for the expanded disk on the destination. Keep a verified local copy if you need it after expiry.
 
-## Import without starting the template
+## Import without booting
 
 Use a new VM ID and an isolated test network. Keep the previous template available until the clone passes validation.
 
@@ -21,9 +21,35 @@ Use a new VM ID and an isolated test network. Keep the previous template availab
    The EFI disk persists firmware variables. The bootloader lives in the EFI System Partition of the imported OS disk. Keep both disks available to every eligible node.
 
 2. Import the disk to the VM as **scsi0** on the target VM storage (for example Ceph RBD). For a shell import from a verified local file on the node, use `qm disk import "$VMID" "$FILE" "$TARGET"` with the new VM ID, absolute file path and destination storage ID. Attach the resulting unused disk as scsi0 in Hardware. Set scsi0 first in Boot Order.
-3. Add a CloudInit drive on shared storage, use NoCloud, add a serial port and select the serial console. Convert to template **before booting**.
-4. Create a full clone. Optionally enlarge scsi0 before first boot. Configure its IP and DNS via Proxmox. Privately render [access.yaml](../examples/access.yaml) with separate public keys for codex and vmadmin per the [access policy](ubuntu.md#clone-access). Put that file on snippets storage available on every eligible node. Attach it to the stopped clone, for example with `qm set "$CLONE_ID" --cicustom "user=$SNIPPETS:snippets/$FILE_NAME" --ciupgrade 0`. Regenerate the CloudInit drive. Verify user-data, networking and the unique instance ID before starting the clone.
+3. Add a CloudInit drive on shared VM storage and choose NoCloud. A serial console is useful for diagnostics. For a reusable template, convert before boot, then create a full clone. For a direct deployment, skip conversion and use the stopped VM. Optionally enlarge scsi0 before first boot.
 
-## Accept the clone
+## Prepare a stopped VM or clone
 
-Verify q35, OVMF, efidisk0 and scsi0 in the clone configuration. Run `test -d /sys/firmware/efi && findmnt /boot/efi` after boot and after a reboot. Allow APT and npm egress. Verify SSH host fingerprints out of band via the console. As vmadmin run `cloud-init status --wait`, allow any requested reboot, reconnect and check it again. Require success, working guest agent, expected disk growth (`df -h /`), passwordless admin sudo and a working `codex --version` as codex. Check `sudo -l -U codex` as root for unintended privileges. Reject crossed keys, password or root login and shared host keys or machine IDs across clones. Inspect /var/log/cloud-init-output.log on failure. Keep the prior VM until the new one is ready. Enroll accounts privately only after validation.
+Use the final VM ID and its own net0 MAC from `qm config "$VMID"`. Do this after cloning. Use trusted shared file storage with **Snippets** enabled on all eligible nodes. Restrict write access to administrators because the snippets control administrator access.
+
+1. Render [access.yaml](../examples/access.yaml) privately with two distinct SSH public keys per the [access policy](ubuntu.md#clone-access). Add the desired `hostname` as a top-level field. Keep password logins disabled.
+2. Render [network-config.yaml](../examples/network-config.yaml) privately with the VM's lowercase, colon-separated MAC. Keep the quotes, use version 2 and omit `set-name`. DHCP supplies DNS servers by default. To accept search domains from a trusted DHCP server, add `dhcp4-overrides: {use-domains: true}` under `primary`. Alternatively set `nameservers.search` explicitly or use the commented override for both DNS servers and search domains. Custom network data replaces the Proxmox-generated network settings, including IP and DNS fields. Do not wrap this document in `network:`.
+3. Store the files under unique names on the snippets storage. Set `SNIPPETS` to its Proxmox storage ID and `USER_FILE` and `NETWORK_FILE` to the respective filenames. For a fresh VM without other custom data, attach both in one command:
+
+   ```sh
+   qm set "$VMID" --citype nocloud --ciupgrade 0 \
+     --cicustom "user=$SNIPPETS:snippets/$USER_FILE,network=$SNIPPETS:snippets/$NETWORK_FILE"
+   qm cloudinit update "$VMID"
+   qm config "$VMID"
+   ```
+
+4. Before boot, verify both references, key assignments, MAC and the absence of placeholders. Inspect the generated seed’s `meta-data` and record its `instance-id`. Require a distinct ID for each clone. The generic defaults shown by `qm cloudinit dump` may differ from custom files.
+
+**Existing VMs:** Do not replace a working seed casually. Proxmox can derive the NoCloud instance ID from user and network data. Changing either may rerun per-instance provisioning and regenerate SSH host keys. Test changes on a disposable VM first.
+
+### Why omit the rename?
+
+On the first direct deployment, dracut configured DHCP on an active interface before cloud-init processed a generated v1 request to rename it to eth0. The rename failed as busy and cloud-init exited 2. The full upgrade and CLI refresh succeeded, but the safety check skipped the requested reboot. Matching by MAC without renaming lets Ubuntu keep its interface name. Preserve the reboot check so unrelated warnings still block automatic restarts.
+
+## Accept the VM
+
+Verify q35, OVMF, efidisk0 and scsi0 in the VM configuration. Run `test -d /sys/firmware/efi && findmnt /boot/efi` after boot and after a reboot. Allow APT and npm egress. Verify SSH host fingerprints out of band via the console or guest agent. Connect with `ssh -o IdentitiesOnly=yes -i /path/to/admin-key vmadmin@HOST`. For progress use `sudo tail -f /var/log/cloud-init-output.log`. As vmadmin run `cloud-init status --wait`, allow any requested reboot, reconnect and check it again. Require success, working guest agent, expected disk growth (`df -h /`), passwordless admin sudo and a working `codex --version` as codex. Check `sudo -l -U codex` as root for unintended privileges. Reject crossed keys, password or root login and shared host keys or machine IDs across clones. Inspect /var/log/cloud-init-output.log on failure. Keep the prior VM until the new one is ready. Enroll accounts privately only after validation.
+
+Compare `cloud-init query instance_id` with the recorded ID on both boots. It should stay constant through reboot. Check DNS servers and search domains with `resolvectl status` and test a known short name using `getent hosts SHORTNAME` if you use search domains.
+
+Check `cloud-init status --long`, `ip -br address`, DNS resolution and the kernel reported by `uname -r`. Exit 2 means degraded completion. Inspect `/var/log/cloud-init.log`, `/run/reboot-required` and the upgrade marker before deciding on a manual reboot. Compare `/proc/sys/kernel/random/boot_id` across boots. A clean second boot alone does not prove first-boot success.

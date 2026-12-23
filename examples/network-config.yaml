@@ -1,0 +1,16 @@
+# NoCloud network-config is a standalone document, without a network: wrapper.
+version: 2
+ethernets:
+  primary:
+    match:
+      macaddress: "REPLACE_WITH_VM_MAC"
+    dhcp4: true
+    dhcp-identifier: mac
+    # DHCP supplies DNS servers. To accept search domains from trusted DHCP,
+    # set dhcp4-overrides: {use-domains: true}. For explicit site values use:
+    # dhcp4-overrides:
+    #   use-dns: false
+    #   use-domains: false
+    # nameservers:
+    #   addresses: [192.0.2.53]
+    #   search: [example.invalid]

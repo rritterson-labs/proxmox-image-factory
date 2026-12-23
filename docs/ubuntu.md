@@ -21,7 +21,7 @@ All uploaded scripts and policy files must belong to root in the guest. The hook
 
 ## Clone access
 
-Supply both public keys through Proxmox NoCloud custom user-data. Render [access.yaml](../examples/access.yaml) privately for each deployment. Reject any remaining placeholder, duplicate key, malformed key or unexpected account before starting a clone. Attach the rendered snippet as the user portion of cicustom. Leave network and metadata generation to Proxmox. A custom user file replaces generated user-data, so include both keys in the file. Disable ciupgrade to avoid duplicate package processing if using generated data later.
+Supply both public keys through Proxmox NoCloud custom user-data. Render [access.yaml](../examples/access.yaml) privately for each deployment. Reject any remaining placeholder, duplicate key, malformed key or unexpected account before starting a clone. Attach the rendered snippet as the user portion of cicustom. Supply a separate [NoCloud v2 network snippet](manual-deployment.md#prepare-a-stopped-vm-or-clone) for the target NIC. Leave metadata generation to Proxmox for new instances. A custom user file replaces generated user-data, so include both keys in the file. Disable ciupgrade to avoid duplicate package processing if using generated data later.
 
 - **codex** has no sudo rules or privileged supplemental groups. Select one of three SSH login public keys by domain (development, general administration or Phase 3A).
 - **vmadmin** has passwordless sudo and one separate administrator public key shared across those domains. Its private key grants root-equivalent access across all of them. Keep it on the administrator's client, restrict access to each local copy, disable agent forwarding and rotate all copies together.
@@ -49,12 +49,13 @@ ruby tests/check_policy.rb
 python3 -B -m unittest discover -s tests -v
 ```
 
-GitHub runs independent checks on Ubuntu 26.04. The two guest jobs each download and authenticate a fresh Canonical cloud disk. They run in parallel and discard their work.
+GitHub runs independent checks on Ubuntu 26.04. The three guest jobs each download and authenticate a fresh Canonical cloud disk. They run in parallel and discard their work.
 
 - **validate** runs lint, fixture tests, policy checks and real GnuPG signature checks.
 - **cloud-init** validates the public access example in an Ubuntu container. Validate the real SSH keys privately.
 - **codex-cli** exercises the actual latest CLI installer in a disposable Ubuntu 26.04 container and checks its recorded version.
 - **guest (packages)** checks the installed virt-customize parser, then resolves Ubuntu and npm hosts inside the appliance, checks npm HTTPS access, requires a successful signed APT refresh and simulates installation of the actual Codex package list. It does not install the toolchain.
+- **guest (network)** boots an uncustomized signed Ubuntu overlay with an isolated VirtIO NIC, QEMU DHCP and the [network example](../examples/network-config.yaml). It simulates the upgrade and reboot markers, exercises the production power-state condition and checks DHCP, interface stability and clean completion across one reboot. It does not install packages or contact Proxmox.
 - **guest (firmware)** grows the partition and filesystem, checks the EFI fallback loader, then uses an isolated overlay with fresh OVMF variables, q35, VirtIO SCSI and no NIC. NoCloud boot commands require Linux EFI mode and distinct kernel boot IDs on both sides of a reboot.
 
-The manual workflow repeats the firmware test on the compressed, customized candidate before upload. This early boot probe deliberately stops before the first-boot upgrade. Test full provisioning, SSH roles, guest agent, identity and reboot behavior on a [Proxmox clone](manual-deployment.md).
+The manual workflow repeats the firmware test on the compressed, customized candidate before upload. This early boot probe deliberately stops before the first-boot upgrade. Test full provisioning, SSH roles, guest agent, identity and reboot behavior on a [Proxmox VM or clone](manual-deployment.md).
