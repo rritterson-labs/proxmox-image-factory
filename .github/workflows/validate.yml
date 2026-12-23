@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   validate:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -17,12 +17,24 @@ jobs:
           persist-credentials: false
       - name: Check Bash syntax and lint
         run: |
-          for script in scripts/*.sh; do bash -n "$script"; done
-          shellcheck scripts/*.sh
-      - name: Check builder APT sources without downloading packages
-        run: bash scripts/builder-apt.sh check
+          for script in scripts/*.sh tests/*.sh; do bash -n "$script"; done
+          shellcheck scripts/*.sh tests/*.sh
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
+      - name: Exercise profiles and signature checks with local fixtures
+        run: |
+          ruby tests/check_policy.rb
+          command -v gpg
+          command -v gpgv
+          python3 -B -m unittest discover -s tests -v
+
+  cloud-init:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Validate public user-data against Ubuntu 26.04 cloud-init
         run: |
           docker run --rm -i ubuntu:26.04 sh -ec '
@@ -31,9 +43,48 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cloud-init python3-jsonschema
             cloud-init schema --config-file /tmp/access.yaml
           ' < examples/access.yaml
-      - name: Exercise profiles and signature checks with local fixtures
+
+  codex-cli:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install and run the current Codex CLI in a disposable Ubuntu environment
         run: |
-          ruby tests/check_policy.rb
-          command -v gpg
-          command -v gpgv
-          python3 -B -m unittest discover -s tests -v
+          docker run --rm -i ubuntu:26.04 bash -ec '
+            cat > /tmp/install-codex.sh
+            apt-get -o APT::Update::Error-Mode=any update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates nodejs npm
+            bash /tmp/install-codex.sh
+            test "$(codex --version)" = "$(cat /var/lib/image-factory/codex-version)"
+          ' < scripts/install-codex.sh
+
+  guest:
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [packages, firmware]
+    env:
+      LIBGUESTFS_BACKEND: direct
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check builder APT sources without downloading packages
+        run: bash scripts/builder-apt.sh check
+      - name: Install guest tools and verify parser
+        run: |
+          bash scripts/builder-apt.sh install
+          /usr/bin/python3 -c 'import guestfs'
+          bash tests/check-customize.sh
+          sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
+      - name: Check guest DNS, signed APT indexes and package resolution
+        if: matrix.stage == 'packages'
+        run: bash scripts/runner-accel.sh packages
+      - name: Expand signed input and boot twice with q35 and OVMF
+        if: matrix.stage == 'firmware'
+        run: bash scripts/runner-accel.sh firmware

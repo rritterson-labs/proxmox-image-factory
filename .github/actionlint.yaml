@@ -1,0 +1,5 @@
+# actionlint v1.7.9 predates this standard GitHub-hosted label.
+# This extends lint recognition only. Remove when the pinned linter knows it.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

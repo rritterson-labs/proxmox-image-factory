@@ -1,5 +1,5 @@
 name: Build Ubuntu Codex candidate
-run-name: Ubuntu 26.04 Codex (32 GiB) by ${{ github.actor }}
+run-name: Ubuntu 26.04 Codex (32 GiB) on ${{ github.ref_name }} by ${{ github.actor }}
 on:
   workflow_dispatch:
 
@@ -8,8 +8,8 @@ permissions:
 
 jobs:
   candidate:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     env:
       LIBGUESTFS_BACKEND: direct
@@ -21,14 +21,13 @@ jobs:
         run: |
           bash scripts/builder-apt.sh install
           sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
-          if [[ -c /dev/kvm ]]; then
-            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          else
-            echo "LIBGUESTFS_BACKEND_SETTINGS=force_tcg" >> "$GITHUB_ENV"
-          fi
           df -h . /tmp
       - name: Verify Canonical release and prepare the disk without booting it
-        run: /usr/bin/python3 scripts/build_candidate.py
+        run: bash scripts/runner-accel.sh build
+      - name: Boot and reboot a disposable q35 UEFI overlay
+        run: |
+          bash scripts/runner-accel.sh candidate-boot
+          (cd candidate && sha256sum -c SHA256SUMS)
       - name: Report compressed disk size
         run: |
           echo "QCOW2 size in bytes: $(stat -c %s candidate/*.qcow2) (32 GiB virtual)" >> "$GITHUB_STEP_SUMMARY"

@@ -96,6 +96,25 @@ def grow_root(g):
     g.resize2fs(root)
 
 
+def expand(disk):
+    run("qemu-img", "resize", "-f", "qcow2", disk, str(SIZE))
+    with appliance(disk, False) as g:
+        grow_root(g)
+
+
+def inspect_efi(g):
+    device, = g.list_devices()
+    esp, = [p["part_num"] for p in g.part_list(device)
+            if g.part_get_gpt_type(device, p["part_num"]).lower()
+            == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"]
+    partition, = [p for p in g.list_partitions() if g.part_to_partnum(p) == esp]
+    require(g.vfs_type(partition) == "vfat", "EFI System Partition must be FAT")
+    g.mount_ro(partition, "/")
+    require(g.is_file("/EFI/BOOT/BOOTX64.EFI") and g.filesize("/EFI/BOOT/BOOTX64.EFI") > 0,
+            "Missing x64 UEFI fallback loader")
+    g.umount_all()
+
+
 def inspect_root(g):
     root = g.findfs_label("cloudimg-rootfs")
     g.mount_ro(root, "/")
@@ -133,26 +152,39 @@ def checksum(path):
     return digest.hexdigest()
 
 
+def customize(disk, *, check_packages=False):
+    # libguestfs 1.58 probes "passt --help" and selects QEMU user networking
+    # when unavailable. Only change PATH for this child, never the host or disk.
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "passt"
+        probe.write_text("#!/bin/sh\nexit 127\n")
+        probe.chmod(0o700)
+        env = dict(os.environ, PROFILE="ubuntu-codex",
+                   PATH=directory + os.pathsep + os.environ["PATH"])
+        args = ["--check-packages"] if check_packages else []
+        run("bash", "scripts/customize.sh", disk, *args, env=env)
+
+
 def build(work):
     start = time.monotonic()
     disk = work / "work.qcow2"
     source_hash = download(work, disk)
     check_disk(disk)
-    run("qemu-img", "resize", "-f", "qcow2", disk, str(SIZE))
-    with appliance(disk, False) as g:
-        grow_root(g)
-    run("bash", "scripts/customize.sh", disk, env=dict(os.environ, PROFILE="ubuntu-codex"))
+    expand(disk)
+    customize(disk)
     out = work / "candidate"
     out.mkdir()
     image = out / NAME
     run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "-c", disk, image)
     check_disk(image, final=True)
     with appliance(image, True) as g:
+        inspect_efi(g)
         version = inspect_root(g)
     manifest = dict(image=NAME, virtual_bytes=SIZE, file_bytes=image.stat().st_size,
                     sha256=checksum(image), architecture="amd64", ubuntu="26.04",
                     profile="ubuntu-codex", codex=version, source=SOURCE + IMAGE,
                     source_sha256=source_hash, signer=SIGNER, commit=os.environ["GITHUB_SHA"],
+                    ref=os.environ["GITHUB_REF"], acceleration=os.environ["LIBGUESTFS_BACKEND_SETTINGS"],
                     run_id=os.environ["GITHUB_RUN_ID"], run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                     elapsed_seconds=round(time.monotonic() - start))
     meta = out / "manifest.json"

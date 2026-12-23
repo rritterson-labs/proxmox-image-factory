@@ -41,7 +41,10 @@ class Profiles(unittest.TestCase):
             self.assertIn("--format qcow2", args)
             self.assertIn("/var/lib/cloud/scripts/per-instance/10-image-factory", args)
             self.assertIn("qemu-guest-agent", args)
-            packages = args.split("--install ")[1].split(" ")[0].split(",")
+            self.assertIn("archive.ubuntu.com security.ubuntu.com", args)
+            self.assertEqual("registry.npmjs.org" in args, profile == "ubuntu-codex")
+            self.assertLess(args.index("getent ahostsv4"), args.index("APT::Update::Error-Mode=any"))
+            packages = args.split("--force-confnew install ")[1].split(" --")[0].split()
             for tool in ("build-essential", "golang-go", "npm"):
                 self.assertEqual(tool in packages, profile == "ubuntu-codex")
             self.assertEqual("image-factory-install-codex" in args, profile == "ubuntu-codex")
@@ -50,9 +53,22 @@ class Profiles(unittest.TestCase):
             uploads = args.split("--upload ")[1:]
             self.assertEqual(len(uploads), 4 if profile == "ubuntu-codex" else 2)
             for upload in uploads:
-                dest = upload.split(" --chown")[0].rsplit(":", 1)[1]
+                dest = upload.split(" --run-command")[0].rsplit(":", 1)[1]
                 mode = "0644" if dest.endswith(".cfg") else "0755"
-                self.assertIn(f"--chown 0:0:{dest} --chmod {mode}:{dest}", upload)
+                self.assertIn(f"--run-command chown 0:0 -- '{dest}' --chmod {mode}:{dest}", upload)
+
+    def test_package_probe(self):
+        disk = self.work / "fixture"
+        disk.touch()
+        subprocess.run(["/bin/bash", str(SCRIPTS / "customize.sh"), str(disk),
+                        "--check-packages"], env=self.env, check=True)
+        args = self.log.read_text()
+        self.assertIn("--network", args)
+        self.assertIn("APT::Update::Error-Mode=any", args)
+        self.assertIn("apt-get -s install", args)
+        self.assertIn("golang-go", args)
+        self.assertNotIn("--upload", args)
+        self.assertNotIn(" upgrade", args)
 
     def test_invalid_profile(self):
         self.assertNotEqual(self.customize("../../other").returncode, 0)
