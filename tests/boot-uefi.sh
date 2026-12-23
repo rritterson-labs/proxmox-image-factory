@@ -50,6 +50,7 @@ case "$LIBGUESTFS_BACKEND_SETTINGS" in
 esac
 # Keep guest console output out of the Actions command stream.
 trap 'echo "UEFI probe failed. Checking boot milestones."
+      if grep -aqF NETWORK-LEASE-OK serial.log; then echo "DHCP lease verified"; fi
       if grep -aqF "$first" serial.log; then echo "First boot reached"; fi' ERR
 timeout 540s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
     -display none -serial file:serial.log -monitor none -nic "$nic" \

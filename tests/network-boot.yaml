@@ -6,26 +6,43 @@ bootcmd:
     test -d /sys/firmware/efi
     boot_id=$(cat /proc/sys/kernel/random/boot_id)
     echo "$boot_id" >> /var/lib/test-boot-ids
+    cat > /run/check-network <<'CHECK'
+    set -eu
+    nic=$(ip -4 route show default | cut -d ' ' -f 5)
+    test -n "$nic"
+    test "$nic" != eth0
+    test "$(cat "/sys/class/net/$nic/address")" = "52:54:00:12:34:56"
+    ip -4 -o addr show dev "$nic" scope global dynamic | grep -q 'inet 10\.0\.2\.'
+    echo NETWORK-LEASE-OK > /dev/ttyS0
+    # DHCP alone also works with cloud-init fallback when the seed is missing.
+    python3 - <<'PY'
+    import subprocess
+    import yaml
+    config = yaml.safe_load(subprocess.check_output(["netplan", "get"]))
+    nic = config["network"]["ethernets"]["primary"]
+    if not (nic["match"]["macaddress"] == "52:54:00:12:34:56"
+            and nic["dhcp4"] is True and nic["dhcp-identifier"] == "mac"
+            and "set-name" not in nic):
+        raise SystemExit("Unexpected effective network settings")
+    PY
+    echo "$nic" > /run/test-interface
+    CHECK
     if test "$(wc -l < /var/lib/test-boot-ids)" -eq 2; then
         systemd-run --no-block /bin/sh -ec '
+            trap "systemctl --no-block poweroff" EXIT
             cloud-init status --wait
             test "$(sort -u /var/lib/test-boot-ids | wc -l)" -eq 2
             test ! -e /run/image-factory-upgraded
-            ip -4 -o addr show scope global dynamic | grep -q "inet 10.0.2."
-            test "$(cat /var/lib/test-first-interface)" = "$(ip -4 route show default | cut -d " " -f 5)"
+            sh /run/check-network
+            cmp /var/lib/test-first-interface /run/test-interface
             echo NETWORK-SECOND-OK > /dev/ttyS0
-            systemctl --no-block poweroff
         '
     fi
 runcmd:
   - |
     set -eu
     test "$(wc -l < /var/lib/test-boot-ids)" -eq 1
-    ip -4 -o addr show scope global dynamic | grep -q "inet 10.0.2."
-    nic=$(ip -4 route show default | cut -d ' ' -f 5)
-    test -n "$nic"
-    test "$nic" != eth0
-    test "$(cat /sys/class/net/$nic/address)" = "52:54:00:12:34:56"
-    echo "$nic" > /var/lib/test-first-interface
+    sh /run/check-network || { systemctl --no-block poweroff; exit 1; }
+    cp /run/test-interface /var/lib/test-first-interface
     touch /run/image-factory-upgraded /run/reboot-required
     echo NETWORK-FIRST-OK > /dev/ttyS0

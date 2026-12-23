@@ -6,7 +6,8 @@ ethernets:
       macaddress: "REPLACE_WITH_VM_MAC"
     dhcp4: true
     dhcp-identifier: mac
-    # By default DNS and search domains come from DHCP. For a site override:
+    # DHCP supplies DNS servers. To accept search domains from trusted DHCP,
+    # set dhcp4-overrides: {use-domains: true}. For explicit site values use:
     # dhcp4-overrides:
     #   use-dns: false
     #   use-domains: false

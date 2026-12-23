@@ -28,7 +28,7 @@ Use a new VM ID and an isolated test network. Keep the previous template availab
 Use the final VM ID and its own net0 MAC from `qm config "$VMID"`. Do this after cloning. Use trusted shared file storage with **Snippets** enabled on all eligible nodes. Restrict write access to administrators because the snippets control administrator access.
 
 1. Render [access.yaml](../examples/access.yaml) privately with two distinct SSH public keys per the [access policy](ubuntu.md#clone-access). Add the desired `hostname` as a top-level field. Keep password logins disabled.
-2. Render [network-config.yaml](../examples/network-config.yaml) privately with the VM's lowercase, colon-separated MAC. Keep the quotes, use version 2 and omit `set-name`. Check DHCP supplies the intended DNS and search domains or configure the commented override with site values. Custom network data replaces the Proxmox-generated network settings, including IP and DNS fields. Do not wrap this document in `network:`.
+2. Render [network-config.yaml](../examples/network-config.yaml) privately with the VM's lowercase, colon-separated MAC. Keep the quotes, use version 2 and omit `set-name`. DHCP supplies DNS servers by default. To accept search domains from a trusted DHCP server, add `dhcp4-overrides: {use-domains: true}` under `primary`. Alternatively set `nameservers.search` explicitly or use the commented override for both DNS servers and search domains. Custom network data replaces the Proxmox-generated network settings, including IP and DNS fields. Do not wrap this document in `network:`.
 3. Store the files under unique names on the snippets storage. Set `SNIPPETS` to its Proxmox storage ID and `USER_FILE` and `NETWORK_FILE` to the respective filenames. For a fresh VM without other custom data, attach both in one command:
 
    ```sh
@@ -38,7 +38,7 @@ Use the final VM ID and its own net0 MAC from `qm config "$VMID"`. Do this after
    qm config "$VMID"
    ```
 
-4. Before boot, verify both references, key assignments, MAC and the absence of placeholders. Check the generated seed if in doubt. The generic defaults shown by `qm cloudinit dump` may differ from custom files.
+4. Before boot, verify both references, key assignments, MAC and the absence of placeholders. Inspect the generated seed’s `meta-data` and record its `instance-id`. Require a distinct ID for each clone. The generic defaults shown by `qm cloudinit dump` may differ from custom files.
 
 **Existing VMs:** Do not replace a working seed casually. Proxmox can derive the NoCloud instance ID from user and network data. Changing either may rerun per-instance provisioning and regenerate SSH host keys. Test changes on a disposable VM first.
 
@@ -50,5 +50,6 @@ On the first direct deployment, dracut configured DHCP on an active interface be
 
 Verify q35, OVMF, efidisk0 and scsi0 in the VM configuration. Run `test -d /sys/firmware/efi && findmnt /boot/efi` after boot and after a reboot. Allow APT and npm egress. Verify SSH host fingerprints out of band via the console or guest agent. Connect with `ssh -o IdentitiesOnly=yes -i /path/to/admin-key vmadmin@HOST`. For progress use `sudo tail -f /var/log/cloud-init-output.log`. As vmadmin run `cloud-init status --wait`, allow any requested reboot, reconnect and check it again. Require success, working guest agent, expected disk growth (`df -h /`), passwordless admin sudo and a working `codex --version` as codex. Check `sudo -l -U codex` as root for unintended privileges. Reject crossed keys, password or root login and shared host keys or machine IDs across clones. Inspect /var/log/cloud-init-output.log on failure. Keep the prior VM until the new one is ready. Enroll accounts privately only after validation.
 
+Compare `cloud-init query instance_id` with the recorded ID on both boots. It should stay constant through reboot. Check DNS servers and search domains with `resolvectl status` and test a known short name using `getent hosts SHORTNAME` if you use search domains.
 
 Check `cloud-init status --long`, `ip -br address`, DNS resolution and the kernel reported by `uname -r`. Exit 2 means degraded completion. Inspect `/var/log/cloud-init.log`, `/run/reboot-required` and the upgrade marker before deciding on a manual reboot. Compare `/proc/sys/kernel/random/boot_id` across boots. A clean second boot alone does not prove first-boot success.
