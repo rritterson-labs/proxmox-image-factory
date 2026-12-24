@@ -67,6 +67,12 @@ sudo grep -A3 'Commandline:.*full-upgrade' /var/log/apt/history.log
 sudo -l -U codex
 ```
 
-Review the APT transaction and cloud-init logs for errors. Compare identities privately across guests and across boots. Test each SSH key against both accounts with IdentitiesOnly enabled. Reject unintended access. On a disposable failure test, verify that failed provisioning blocks acceptance and the automatic reboot.
+Review the APT transaction and cloud-init logs for errors. Compare identities privately across guests and across boots. For each key, first confirm login to the intended account, then try the other account with the same key. For direct SSH with a verified host fingerprint, use a fresh connection for each trial.
+
+```sh
+ssh -F /dev/null -S none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -i KEY ACCOUNT@HOST true
+```
+
+Require explicit public-key denial for crossed keys. Connection failures are inconclusive. Reject unintended access. On a disposable failure test, verify that failed provisioning blocks acceptance and the automatic reboot.
 
 The linked-clone result does not establish independent full-clone storage, negative login tests, failure injection or runner isolation. Verify these separately when exercising those paths. On the next clone with a private time policy, check the expected time zone, synchronization and actual selected source after the network settles. With Chrony, use `timedatectl status` and `chronyc -N sources -v`. The selected server carries the `^*` marker.
