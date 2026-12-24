@@ -29,6 +29,8 @@ Supply both public keys through Proxmox NoCloud custom user-data. Render [access
 
 ## Updates and readiness
 
+Use standard Ubuntu repositories and refresh images regularly. This profile does not enroll guests in Ubuntu Pro. Standard updates cannot supply Pro-only fixes.
+
 The [installer](../scripts/install-codex.sh) resolves `@openai/codex@latest` at image customization and again during first boot. The template records the original CLI version in `/var/lib/image-factory/codex-build-version`. The latest successful install writes `/var/lib/image-factory/codex-version`. This intentionally allows two clones of the same template to run different CLI versions. The npm install runs as root and depends on the registry and platform package being available.
 
 The [cloud-init per-instance script](../scripts/first-boot.sh) runs a strict APT index refresh and noninteractive full-upgrade before refreshing Codex. Package removals are possible. Allow outbound access to the configured APT and npm sources. Preserve the per-instance script if cleaning the image. Never boot the sealed template. A changed NoCloud instance ID can run initialization again.

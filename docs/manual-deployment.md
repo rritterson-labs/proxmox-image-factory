@@ -21,7 +21,7 @@ Use a new VM ID and an isolated test network. Keep the previous template availab
    The EFI disk persists firmware variables. The bootloader lives in the EFI System Partition of the imported OS disk. Keep both disks available to every eligible node.
 
 2. Import the disk to the VM as **scsi0** on the target VM storage (for example Ceph RBD). For a shell import from a verified local file on the node, use `qm disk import "$VMID" "$FILE" "$TARGET"` with the new VM ID, absolute file path and destination storage ID. Attach the resulting unused disk as scsi0 in Hardware. Set scsi0 first in Boot Order.
-3. Add a CloudInit drive on shared VM storage and choose NoCloud. A serial console is useful for diagnostics. For a reusable template, convert before boot, then create a full clone. For a direct deployment, skip conversion and use the stopped VM. Optionally enlarge scsi0 before first boot.
+3. Add a CloudInit drive on shared VM storage and choose NoCloud. A serial console is useful for diagnostics. For a reusable template, convert before boot. Use a full clone for independent disks or a linked clone on compatible storage. Retain the base template while linked clones depend on it. For a direct deployment, skip conversion and use the stopped VM. Optionally enlarge scsi0 before first boot.
 
 ## Prepare a stopped VM or clone
 
@@ -38,7 +38,7 @@ Use the final VM ID and its own net0 MAC from `qm config "$VMID"`. Do this after
    qm config "$VMID"
    ```
 
-4. Before boot, verify both references, key assignments, MAC and the absence of placeholders. Inspect the generated seed’s `meta-data` and record its `instance-id`. Require a distinct ID for each clone. The generic defaults shown by `qm cloudinit dump` may differ from custom files.
+4. Before boot, verify both references, key assignments, MAC and the absence of placeholders. Inspect the generated seed’s `meta-data` and record its `instance-id`. Require a distinct ID for each clone. If you supply custom NoCloud metadata, set a fresh instance-id per clone and keep it stable across reboots. Set local-hostname there if sharing user-data without a hostname. The generic defaults shown by `qm cloudinit dump` may differ from custom files.
 
 **Existing VMs:** Do not replace a working seed casually. Proxmox can derive the NoCloud instance ID from user and network data. Changing either may rerun per-instance provisioning and regenerate SSH host keys. Test changes on a disposable VM first.
 
@@ -53,3 +53,26 @@ Verify q35, OVMF, efidisk0 and scsi0 in the VM configuration. Run `test -d /sys/
 Compare `cloud-init query instance_id` with the recorded ID on both boots. It should stay constant through reboot. Check DNS servers and search domains with `resolvectl status` and test a known short name using `getent hosts SHORTNAME` if you use search domains.
 
 Check `cloud-init status --long`, `ip -br address`, DNS resolution and the kernel reported by `uname -r`. Exit 2 means degraded completion. Inspect `/var/log/cloud-init.log`, `/run/reboot-required` and the upgrade marker before deciding on a manual reboot. Compare `/proc/sys/kernel/random/boot_id` across boots. A clean second boot alone does not prove first-boot success.
+
+## Linked-clone acceptance
+
+The operator accepted the Ubuntu 26.04 Codex first-boot milestone on 2026-12-24. Two linked clones booted with NoCloud, acquired the intended networking, rebooted automatically and supported separate remote Codex sessions after enrollment. Both reported clean cloud-init status after reboot, distinct instance IDs, machine IDs and Ed25519 host fingerprints. Both ran kernel 7.0.0-56-generic and Codex CLI 0.180.0.
+
+Administrator evidence from one clone showed two boots, a successful first cloud-final service, an APT full-upgrade command and denied sudo for codex. To repeat these checks as vmadmin immediately after the initial reboot, run
+
+```sh
+sudo journalctl --list-boots
+sudo journalctl -b -1 -u cloud-final --no-pager
+sudo grep -A3 'Commandline:.*full-upgrade' /var/log/apt/history.log
+sudo -l -U codex
+```
+
+Review the APT transaction and cloud-init logs for errors. Compare identities privately across guests and across boots. For each key, first confirm login to the intended account, then try the other account with the same key. For direct SSH with a verified host fingerprint, use a fresh connection for each trial.
+
+```sh
+ssh -F /dev/null -S none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -i KEY ACCOUNT@HOST true
+```
+
+Require explicit public-key denial for crossed keys. Connection failures are inconclusive. Reject unintended access. On a disposable failure test, verify that failed provisioning blocks acceptance and the automatic reboot.
+
+The linked-clone result does not establish independent full-clone storage, negative login tests, failure injection or runner isolation. Verify these separately when exercising those paths. On the next clone with a private time policy, check the expected time zone, synchronization and actual selected source after the network settles. With Chrony, use `timedatectl status` and `chronyc -N sources -v`. The selected server carries the `^*` marker.

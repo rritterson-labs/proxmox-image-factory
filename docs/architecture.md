@@ -1,6 +1,6 @@
 # Image build and deployment audit
 
-Status — proposed, based on source inspection. No cluster or image tests have run. Source links identify reviewed revisions. Check installed API versions before applying these findings.
+The manual build and [linked-clone first boot](manual-deployment.md#linked-clone-acceptance) have been exercised. The automated deployment design below is based on source inspection. Source links identify reviewed revisions. Check installed API versions before applying these findings.
 
 ## Decision
 
