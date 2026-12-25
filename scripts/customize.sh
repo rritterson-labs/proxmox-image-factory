@@ -14,10 +14,30 @@ upload() {
     local source=$1 dest=$2 mode=$3
     extra+=(--upload "$source:$dest" --run-command "chown 0:0 -- '$dest'" --chmod "$mode:$dest")
 }
-upload "$root/profiles/99-image-factory.cfg" /etc/cloud/cloud.cfg.d/99-image-factory.cfg 0644
-extra+=(--mkdir /var/lib/cloud/scripts/per-instance)
-upload "$root/scripts/first-boot.sh" /var/lib/cloud/scripts/per-instance/10-image-factory 0755
+if [[ $profile != ubuntu-runner ]]; then
+    upload "$root/profiles/99-image-factory.cfg" /etc/cloud/cloud.cfg.d/99-image-factory.cfg 0644
+    extra+=(--mkdir /var/lib/cloud/scripts/per-instance)
+    upload "$root/scripts/first-boot.sh" /var/lib/cloud/scripts/per-instance/10-image-factory 0755
+fi
 case "$profile" in
+    ubuntu-runner)
+        lists=("$root/profiles/ubuntu-runner.packages")
+        files="$root/profiles/runner"
+        extra+=(--mkdir /usr/local/libexec --mkdir /etc/systemd/system/qemu-guest-agent.service.d)
+        upload "$files/cloud.cfg" /etc/cloud/cloud.cfg.d/99-image-factory-runner.cfg 0644
+        upload "$files/agent.conf" /etc/systemd/system/qemu-guest-agent.service.d/runner.conf 0644
+        upload "$files/release" /etc/runner-release 0644
+        upload "$files/ready.py" /usr/local/libexec/runner-ready 0755
+        for unit in runner-prepare.service runner-inbox.path runner-inbox.service; do
+            upload "$files/$unit" "/etc/systemd/system/$unit" 0644
+        done
+        if [[ ${2:-} != --check-packages ]]; then
+            [[ -f ${RUNNER_ARCHIVE:-} && ! -L $RUNNER_ARCHIVE && ${RUNNER_GENERATION:-} =~ ^[a-zA-Z0-9.-]{1,128}$ ]] || exit 2
+            upload "$RUNNER_ARCHIVE" /runner.tar.gz 0600
+            upload "$root/scripts/install-runner.sh" /install-runner.sh 0700
+            extra+=(--write "/etc/runner-generation:$RUNNER_GENERATION" --run-command "/install-runner.sh" --delete /install-runner.sh)
+        fi
+        ;;
     ubuntu-base) ;;
     ubuntu-codex)
         lists+=("$root/profiles/ubuntu-codex.packages")

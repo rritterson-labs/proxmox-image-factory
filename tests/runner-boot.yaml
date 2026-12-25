@@ -1,0 +1,4 @@
+#cloud-config
+hostname: runner-probe
+runcmd:
+  - [touch, /run/reboot-required]

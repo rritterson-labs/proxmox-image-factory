@@ -1,0 +1,51 @@
+name: Build Ubuntu runner candidate
+run-name: Ubuntu 26.04 runner (32 GiB) on ${{ github.ref_name }} by ${{ github.actor }}
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      LIBGUESTFS_BACKEND: direct
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare ephemeral Linux builder
+        run: |
+          bash scripts/builder-apt.sh install
+          sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
+          df -h . /tmp
+      - name: Verify Canonical release and prepare the disk without booting it
+        run: bash scripts/runner-accel.sh build-runner
+      - name: Qualify a disposable runner via QGA
+        run: |
+          bash scripts/runner-accel.sh runner-boot
+          (cd candidate && sha256sum -c SHA256SUMS)
+      - name: Report compressed disk size
+        run: |
+          echo "QCOW2 size in bytes: $(stat -c %s candidate/*.qcow2) (32 GiB virtual)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified candidate
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ubuntu-runner-26.04-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            candidate/ubuntu-runner-26.04-amd64.qcow2
+            candidate/manifest.json
+            candidate/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - name: Link manual deployment instructions
+        env:
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          echo "[Download candidate]($URL) · [Deployment guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/linux-runner.md)" >> "$GITHUB_STEP_SUMMARY"
+          cat candidate/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"

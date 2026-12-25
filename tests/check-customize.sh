@@ -15,6 +15,7 @@ exec "$REAL_CUSTOMIZE" "$@" --version
 WRAPPER
 chmod +x "$tmp/virt-customize"
 touch "$tmp/empty"
-for profile in ubuntu-base ubuntu-codex; do
+export RUNNER_ARCHIVE="$tmp/empty" RUNNER_GENERATION=fixture
+for profile in ubuntu-base ubuntu-codex ubuntu-runner; do
     PATH="$tmp:$PATH" PROFILE="$profile" bash scripts/customize.sh "$tmp/empty"
 done

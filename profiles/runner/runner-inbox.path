@@ -1,0 +1,5 @@
+[Unit]
+Description=Wait for a complete GitHub runner configuration
+
+[Path]
+PathExists=/opt/actions-runner/jitconfig.env

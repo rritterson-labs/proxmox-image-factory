@@ -73,7 +73,7 @@ validation = YAML.safe_load(File.read(".github/workflows/validate.yml"))
 raise unless (validation["on"] || validation[true]).key?("pull_request")
 strategy = validation.fetch("jobs").fetch("guest").fetch("strategy")
 raise unless strategy.fetch("fail-fast") == false
-raise unless strategy.fetch("matrix").fetch("stage").sort == %w[firmware network packages]
+raise unless strategy.fetch("matrix").fetch("stage").sort == %w[firmware network packages runner]
 
 network = YAML.safe_load(File.read("examples/network-config.yaml"))
 raise unless network.fetch("version") == 2
@@ -83,3 +83,13 @@ raise unless network.fetch("ethernets") == {
 }
 seed = YAML.safe_load(File.read("profiles/99-image-factory.cfg") + File.read("tests/network-boot.yaml"))
 raise unless seed.fetch("power_state") == power && seed.key?("bootcmd") && seed.key?("runcmd")
+
+runner = YAML.safe_load(File.read(".github/workflows/build-runner.yml"))
+raise unless (runner["on"] || runner[true]).keys == ["workflow_dispatch"]
+raise unless runner.fetch("permissions") == {"contents" => "read"}
+steps = runner.fetch("jobs").fetch("candidate").fetch("steps")
+upload = steps.index { |step| step["id"] == "upload" }
+raise unless steps.index { |step| step["run"].to_s.include?("runner-accel.sh runner-boot") } < upload
+raise unless steps[upload]["with"].fetch("path").lines.map(&:strip).sort == %w[candidate/SHA256SUMS candidate/manifest.json candidate/ubuntu-runner-26.04-amd64.qcow2]
+worker = config("profiles/runner/cloud.cfg")
+raise unless worker.fetch("users").empty? && worker.fetch("disable_root") && !worker.fetch("ssh_pwauth")

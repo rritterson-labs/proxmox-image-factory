@@ -1,0 +1,15 @@
+[Unit]
+Description=Claim one configuration and run an ephemeral worker
+
+[Service]
+Type=exec
+ExecStart=/usr/local/libexec/runner-ready --consume
+ExecStopPost=-/usr/bin/systemctl --no-block stop runner-inbox.path
+ExecStopPost=/usr/bin/systemctl --no-block poweroff
+NoNewPrivileges=yes
+PrivateTmp=yes
+LimitCORE=0
+UMask=0077
+Restart=no
+StandardOutput=null
+StandardError=null
