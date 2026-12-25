@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from profiles.runner import ready
 from scripts import build_candidate as builder
+import runner_boot
 
 
 def line(config):
@@ -179,3 +180,20 @@ class Runner(unittest.TestCase):
             _, argv, env = system.execve.call_args.args
             self.assertNotIn("inert", argv)
             self.assertEqual(env["ACTIONS_RUNNER_INPUT_JITCONFIG"], "inert")
+
+    def test_shutdown_uses_vm_exit_instead_of_qga_polling(self):
+        with patch.object(runner_boot.socket, "socket") as socket:
+            sock = socket.return_value.__enter__.return_value
+            runner_boot.shutdown()
+            sock.connect.assert_called_once_with("qga.sock")
+            payload, = sock.sendall.call_args.args
+            self.assertEqual(json.loads(payload), {"execute": "guest-shutdown",
+                                                   "arguments": {"mode": "powerdown"}})
+            sock.makefile.assert_not_called()
+            sock.recv.assert_not_called()
+        with patch.object(runner_boot.subprocess, "Popen") as popen:
+            vm = popen.return_value.__enter__.return_value
+            vm.wait.return_value = 1
+            with self.assertRaisesRegex(RuntimeError, "unexpected guest exit"):
+                runner_boot.run_guest(["qemu"], lambda _: None)
+            vm.wait.assert_called_once_with(timeout=90)

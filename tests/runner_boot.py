@@ -143,12 +143,21 @@ echo consumed >> /home/runner/events
     print("Atomic delivery through QGA completed", flush=True)
 
 
+def shutdown():
+    # guest-shutdown has no success response. A normal QEMU exit under
+    # run_guest's deadline confirms poweroff. Do not poll a dying agent.
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(10)
+        sock.connect("qga.sock")
+        sock.sendall(b'{"execute":"guest-shutdown","arguments":{"mode":"powerdown"}}\n')
+
+
 def recovery(vm):
     wait_guest(vm, "/var/lib/runner-guard/spent")
     check(json.loads(execute(READY, "--json"))["state"] == "spent", "lost claim")
     check(execute("/usr/bin/cat", "/home/runner/events") == "consumed", "wrong invocation count")
     execute("/usr/bin/test", "!", "-e", INBOX)
-    execute("/usr/bin/systemctl", "--no-block", "poweroff")
+    shutdown()
     print("One restricted invocation and persistent spent state verified", flush=True)
 
 
