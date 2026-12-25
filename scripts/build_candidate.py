@@ -157,7 +157,10 @@ def inspect_runner(g):
                     "/opt/runner/.credentials*", "/opt/runner/_work", "/opt/runner/_diag",
                     "/runner.tar.gz", "/usr/local/bin/codex", "/var/lib/cloud/scripts/per-instance/10-image-factory"):
         require(not g.glob_expand(pattern), f"Unexpected runner state matching {pattern}")
-    return version
+    kernels = sorted(Path(path).name for path in g.glob_expand("/usr/lib/modules/*")
+                     if g.is_dir(path) and g.is_file(path + "/modules.dep"))
+    require(kernels, "No installed runner kernel")
+    return version, kernels
 
 
 def inspect_root(g, profile=CODEX):
@@ -250,7 +253,8 @@ def build(work, profile=CODEX):
                     run_id=os.environ["GITHUB_RUN_ID"], run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                     elapsed_seconds=round(time.monotonic() - start))
     if profile == RUNNER:
-        manifest.update(runner=version, runner_sha256=runner_release()[1], generation=generation())
+        runner_version, kernels = version
+        manifest.update(runner=runner_version, kernel_releases=kernels, runner_sha256=runner_release()[1], generation=generation())
     else:
         manifest.update(codex=version)
     meta = out / "manifest.json"

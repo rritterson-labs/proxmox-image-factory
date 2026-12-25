@@ -1,7 +1,7 @@
 """Boot a disposable overlay. Exercise real QGA with only inert input."""
 import base64
 import json
-from pathlib import Path
+import os
 import socket
 import subprocess
 import sys
@@ -61,6 +61,11 @@ def wait_guest(process, marker):
     while time.monotonic() < deadline and process.poll() is None:
         try:
             request("guest-ping")
+            if marker.endswith("/prepared"):
+                state = execute("/usr/bin/systemctl", "show", "-p", "ActiveState",
+                                "--value", "runner-prepare.service")
+                if state == "failed":
+                    raise AssertionError("runner preparation failed")
             if execute("/usr/bin/test", "-e", marker) == "":
                 return
         except (OSError, ValueError, RuntimeError):
@@ -83,9 +88,15 @@ def run_guest(argv, stage):
 def probe(vm):
     wait_guest(vm, "/var/lib/runner-guard/prepared")
     pending = execute("/usr/bin/cat", "/var/lib/runner-guard/pending").split()
+    check(execute("/usr/bin/systemctl", "show", "-p", "LoadState", "--value", "ssh.socket") == "masked",
+          "SSH socket not masked")
+    check(execute("/usr/bin/systemctl", "show", "-p", "LoadState", "--value", "ssh.service") == "masked",
+          "SSH service not masked")
     status = json.loads(execute(READY, "--json"))
     check(status["boot_id"] != pending[0] and status["instance_id"] == pending[1] == "iid-runner-test",
           "expected one identity across the required reboot")
+    generation = "-".join(os.environ[k] for k in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+    check(status["version"] == 1 and status["generation"] == generation, "wrong generation or protocol")
     check(status["state"] == "starting", "isolated guest reported ready too early")
     check(execute("/usr/bin/id", "-Gn", "runner") == "runner", "unexpected groups")
     check(execute("/usr/bin/stat", "-c", "%u:%g:%a", "/opt/actions-runner") == "0:0:700",
@@ -93,12 +104,20 @@ def probe(vm):
     print("QGA online after required reboot; isolated guest withheld readiness", flush=True)
     # No upstream DNS or NTP on restricted SLIRP. Supply evidence only in
     # this disposable overlay, after proving that missing evidence blocks.
-    execute("/bin/sh", "-ec", "echo '192.0.2.1 github.com' >> /etc/hosts")
+    write("/run/test-dns", b"#!/bin/sh\necho '192.0.2.1 STREAM github.com'\n")
+    execute("/usr/bin/chmod", "755", "/run/test-dns")
+    execute("/usr/bin/mount", "--bind", "/run/test-dns", "/usr/bin/getent")
     write("/run/test-clock", b"#!/bin/sh\necho yes\n")
     execute("/usr/bin/chmod", "755", "/run/test-clock")
     execute("/usr/bin/mount", "--bind", "/run/test-clock", "/usr/bin/timedatectl")
     ready = json.loads(execute(READY, "--json"))
     check(ready == dict(status, state="ready"), "readiness contract failed")
+    check(json.loads(execute(READY, "--json")) == ready, "unstable readiness report")
+    config = base64.b64encode(b'{".runner":"e30=",".credentials":"e30="}')
+    write(INBOX + ".tmp", b"JIT_CONFIG='" + config + b"'\n")
+    mode = execute("/usr/bin/stat", "-c", "%u:%g:%a", INBOX + ".tmp")
+    check(mode == "0:0:600", "unexpected QGA staging ownership or mode")
+    check(json.loads(execute(READY, "--json"))["state"] == "starting", "staged guest reusable")
     # Replace only the listener on the test overlay after the version check.
     write("/run/test-listener", b"""#!/bin/sh
 set -eu
@@ -112,11 +131,6 @@ echo consumed >> /home/runner/events
 """)
     execute("/usr/bin/chmod", "755", "/run/test-listener")
     execute("/usr/bin/mount", "--bind", "/run/test-listener", LISTENER)
-    config = base64.b64encode(b'{".runner":"e30=",".credentials":"e30="}')
-    write(INBOX + ".tmp", b"JIT_CONFIG='" + config + b"'\n")
-    mode = execute("/usr/bin/stat", "-c", "%u:%g:%a", INBOX + ".tmp")
-    check(mode == "0:0:600", "unexpected QGA staging ownership or mode")
-    check(json.loads(execute(READY, "--json"))["state"] != "ready", "staged guest reusable")
     execute("/usr/bin/mv", INBOX + ".tmp", INBOX)
     print("Atomic delivery through QGA completed", flush=True)
 

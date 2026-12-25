@@ -57,8 +57,14 @@ def identity():
 
 def pristine():
     return not any(os.path.lexists(ROOT / name) for name in (
-        ".runner", ".runner_migrated", ".credentials", ".credentials_rsaparams",
+        ".runner", ".runner_migrated", ".credentials", ".credentials_migrated", ".credentials_rsaparams",
         ".service", "_work", ".env", ".path"))
+
+
+def listener_check():
+    version = Path("/etc/runner-release").read_text().split()[0]
+    check(command("runuser", "-u", "runner", "--", str(ROOT / "bin/Runner.Listener"),
+                  "--version") == version)
 
 
 def prepare():
@@ -73,20 +79,48 @@ def prepare():
         record("pending", boot() + " " + instance)
         command("systemctl", "--no-block", "reboot")
         return
-    version = Path("/etc/runner-release").read_text().split()[0]
-    check(command("runuser", "-u", "runner", "--", str(ROOT / "bin/Runner.Listener"),
-                  "--version") == version)
+    listener_check()
     record("prepared", boot() + " " + instance)
     command("systemctl", "start", WATCH)
 
 
 def conditions(instance):
-    check(not REBOOT.exists() and pristine())
+    check(not (STATE / "failed").exists() and not REBOOT.exists() and pristine())
+    check(os.access(ROOT / "bin/Runner.Listener", os.X_OK))
     check((STATE / "prepared").read_text() == boot() + " " + instance)
     check(command("systemctl", "is-active", WATCH) == "active")
     check(command("ip", "-4", "route", "show", "default"))
-    check(command("getent", "ahostsv4", "github.com"))
+    check(command("getent", "-s", "dns", "ahostsv4", "github.com"))
     check(command("timedatectl", "show", "--property=NTPSynchronized", "--value") == "yes")
+
+
+def bound_file(st):
+    check(stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600)
+    check(st.st_uid == st.st_gid == 0 and st.st_nlink == 1)
+    return f"{st.st_dev}:{st.st_ino}"
+
+
+def arm(instance):
+    # QGA can override the service umask on creation. It preserves the
+    # mode of an existing file, so reserve a private inode before delivery.
+    tmp = INBOX / "jitconfig.env.tmp"
+    armed = STATE / "armed"
+    if not armed.exists():
+        check(not any(INBOX.iterdir()))
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            st = os.fstat(fd)
+            record("armed", f"{boot()} {instance} {bound_file(st)} {st.st_ctime_ns}")
+        finally:
+            os.close(fd)
+    check(list(INBOX.iterdir()) == [tmp])
+    st = tmp.lstat()
+    expected_boot, expected_instance, inode, original_time = armed.read_text().split()
+    check((expected_boot, expected_instance, inode) == (boot(), instance, bound_file(st)))
+    if st.st_size:
+        return False  # Staging is in progress. Never grant another admission.
+    check(str(st.st_ctime_ns) == original_time)
+    return True
 
 
 def report():
@@ -95,28 +129,28 @@ def report():
     if (STATE / "spent").exists():
         info["state"] = "spent"
         return info
-    if command("systemctl", "show", "-p", "ActiveState", "--value",
-               "runner-prepare.service") == "failed":
-        info["state"] = "failed"
-        return info
-    if not (STATE / "prepared").exists():
-        return info
-    instance = info["instance_id"] = identity()
-    if not pristine() or any(INBOX.iterdir()):
-        info["state"] = "failed"
-        return info
     try:
-        conditions(instance)
+        check(not (STATE / "failed").exists())
+        check(command("systemctl", "show", "-p", "ActiveState", "--value",
+                      "runner-prepare.service") != "failed")
+        if not (STATE / "prepared").exists():
+            return info
+        instance = info["instance_id"] = identity()
+        check(pristine() and not REBOOT.exists())
+        check((STATE / "prepared").read_text() == boot() + " " + instance)
+        if not (STATE / "armed").exists():
+            check(not any(INBOX.iterdir()))
+        listener_check()
+        try:
+            conditions(instance)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return info
+        if arm(instance) and not (STATE / "spent").exists():
+            info["state"] = "ready"
     except (OSError, ValueError, subprocess.SubprocessError):
-        return info
-    # The controller must request readiness on this boot before staging.
-    # Never accept a blind delivery from a QGA-only controller.
-    armed = STATE / "armed"
-    if not armed.exists():
-        record("armed", boot() + " " + instance)
-    check(armed.read_text() == boot() + " " + instance)
-    check(not (STATE / "spent").exists() and not any(INBOX.iterdir()))
-    info["state"] = "ready"
+        if not (STATE / "failed").exists():
+            record("failed", boot())
+        info["state"] = "failed"
     return info
 
 
@@ -144,8 +178,7 @@ def claim():
     check(not os.path.lexists(INBOX / "jitconfig.env.tmp"))
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
         st = os.fstat(f.fileno())
-        check(stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600)
-        check(st.st_uid == st.st_gid == 0 and st.st_nlink == 1)
+        check(bound_file(st) == (STATE / "armed").read_text().split()[2])
         data = f.read(LIMIT + 1)
     path.unlink()
     return parse(data)
@@ -154,7 +187,7 @@ def claim():
 def consume():
     encoded = claim()
     instance = identity()
-    check((STATE / "armed").read_text() == boot() + " " + instance)
+    check((STATE / "armed").read_text().split()[:2] == [boot(), instance])
     conditions(instance)
     command("systemctl", "--no-block", "stop", WATCH)
     user = pwd.getpwnam("runner")

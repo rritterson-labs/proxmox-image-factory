@@ -29,6 +29,12 @@ class Runner(unittest.TestCase):
         ready.BOOT.write_text("boot-A")
         ready.GENERATION.write_text("generation")
         self.enterContext(patch.object(ready, "identity", return_value="iid-1"))
+        (ready.ROOT / "bin").mkdir()
+        (ready.ROOT / "bin/Runner.Listener").touch(mode=0o755)
+        self.enterContext(patch.object(ready, "listener_check"))
+        self.bound_file = ready.bound_file
+        self.enterContext(patch.object(ready, "bound_file",
+                                       side_effect=lambda st: f"{st.st_dev}:{st.st_ino}"))
         self.command = self.enterContext(patch.object(ready, "command", return_value="active"))
 
     def test_archive_digest_before_upload(self):
@@ -69,6 +75,56 @@ class Runner(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             ready.claim()
 
+    def test_stage_and_retirement(self):
+        ready.record("prepared", "boot-A iid-1")
+        self.command.side_effect = lambda name, *args: "yes" if name == "timedatectl" else "active"
+        for _ in range(2):
+            self.assertEqual(ready.report()["state"], "ready")
+        tmp = ready.INBOX / "jitconfig.env.tmp"
+        self.assertEqual(tmp.stat().st_mode & 0o777, 0o600)
+        tmp.write_bytes(line(VALID))
+        self.assertEqual(ready.report()["state"], "starting")
+        tmp.rename(ready.INBOX / "jitconfig.env")
+        self.assertEqual(ready.claim(), ready.parse(line(VALID)))
+        self.assertEqual(ready.report()["state"], "spent")
+
+    def test_private_regular_file(self):
+        tmp = ready.INBOX / "fixture"
+        tmp.touch(mode=0o600)
+        fields = dict(st_uid=0, st_gid=0, st_nlink=1, st_mode=tmp.stat().st_mode,
+                      st_dev=1, st_ino=2)
+        self.assertEqual(self.bound_file(type("Stat", (), fields)), "1:2")
+        for key, value in (("st_uid", 1), ("st_gid", 1), ("st_nlink", 2),
+                           ("st_mode", 0o100666), ("st_mode", 0o120600)):
+            with self.assertRaises(ValueError):
+                self.bound_file(type("Stat", (), fields | {key: value}))
+
+    def test_replaced_staging_file(self):
+        ready.record("prepared", "boot-A iid-1")
+        self.command.side_effect = lambda name, *args: "yes" if name == "timedatectl" else "active"
+        self.assertEqual(ready.report()["state"], "ready")
+        replacement = self.work / "other"
+        replacement.write_bytes(line(VALID))
+        replacement.replace(ready.INBOX / "jitconfig.env.tmp")
+        self.assertEqual(ready.report()["state"], "failed")
+
+    def test_broken_listener(self):
+        ready.record("prepared", "boot-A iid-1")
+        ready.listener_check.side_effect = ValueError()
+        self.assertEqual(ready.report()["state"], "failed")
+
+    def test_stale_registration_cannot_rearm(self):
+        ready.record("prepared", "boot-A iid-1")
+        self.command.side_effect = lambda name, *args: "yes" if name == "timedatectl" else "active"
+        self.assertEqual(ready.report()["state"], "ready")
+        marker = ready.ROOT / ".credentials_migrated"
+        marker.touch()
+        self.assertEqual(ready.report()["state"], "failed")
+        marker.unlink()
+        self.assertEqual(ready.report()["state"], "failed")
+        with self.assertRaises(ValueError):
+            ready.conditions("iid-1")
+
     def test_unexpected_files(self):
         ready.record("prepared", "boot-A iid-1")
         for path in (ready.ROOT / ".runner", ready.ROOT / ".credentials",
@@ -76,6 +132,7 @@ class Runner(unittest.TestCase):
             path.touch()
             self.assertEqual(ready.report()["state"], "failed")
             path.unlink()
+            (ready.STATE / "failed").unlink()
 
     def test_wire(self):
         self.assertTrue(ready.parse(line(VALID)))

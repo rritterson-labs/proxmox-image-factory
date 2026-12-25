@@ -65,6 +65,13 @@ esac
 # Keep guest console output out of the Actions command stream.
 report_failure() {
     echo "UEFI probe failed. Checking boot milestones."
+    if [[ $mode == runner ]]; then
+        # Report only fixed milestones. Never replay the guest console.
+        for stage in 'Cloud-init' 'runner-prepare.service' 'QEMU Guest Agent' 'Rebooting' 'Powering off'; do
+            if grep -aiqF "$stage" serial.log; then echo "Observed $stage"; fi
+        done
+        return
+    fi
     if grep -aqF "$first" serial.log; then echo "First boot reached"; fi
     if [[ $mode == network ]]; then
         # Only the disposable public fixture has diagnostic output. Strip
