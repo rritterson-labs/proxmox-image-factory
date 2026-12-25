@@ -1,0 +1,189 @@
+#!/usr/bin/python3 -I
+"""Single-use Ubuntu worker. No network listener or reusable credentials."""
+import base64
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import stat
+import subprocess
+import sys
+
+STATE = Path("/var/lib/runner-guard")
+INBOX = Path("/opt/actions-runner")
+ROOT = Path("/opt/runner")
+BOOT = Path("/proc/sys/kernel/random/boot_id")
+REBOOT = Path("/run/reboot-required")
+GENERATION = Path("/etc/runner-generation")
+LIMIT = 60 * 1024
+WATCH = "runner-inbox.path"
+
+
+def check(ok):
+    if not ok:
+        raise ValueError("worker check failed")
+
+
+def command(*args):
+    return subprocess.check_output(args, text=True, timeout=15,
+                                   stderr=subprocess.DEVNULL).strip()
+
+
+def boot():
+    return BOOT.read_text().strip()
+
+
+def record(name, value):
+    # Exclusive and durable before any credential use. Partial records fail closed.
+    with (STATE / name).open("x") as f:
+        f.write(value)
+        f.flush()
+        os.fsync(f.fileno())
+    fd = os.open(STATE, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def identity():
+    check(command("cloud-init", "status") == "status: done")
+    check(command("cloud-id") == "nocloud")
+    instance = command("cloud-init", "query", "instance_id")
+    check(re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", instance))
+    return instance
+
+
+def pristine():
+    return not any(os.path.lexists(ROOT / name) for name in (
+        ".runner", ".runner_migrated", ".credentials", ".credentials_rsaparams",
+        ".service", "_work", ".env", ".path"))
+
+
+def prepare():
+    instance = identity()
+    check(not (STATE / "spent").exists() and not (STATE / "prepared").exists())
+    check(pristine() and not any(INBOX.iterdir()))
+    pending = STATE / "pending"
+    if pending.exists():
+        previous, original = pending.read_text().split()
+        check(previous != boot() and original == instance and not REBOOT.exists())
+    elif REBOOT.exists():
+        record("pending", boot() + " " + instance)
+        command("systemctl", "--no-block", "reboot")
+        return
+    version = Path("/etc/runner-release").read_text().split()[0]
+    check(command("runuser", "-u", "runner", "--", str(ROOT / "bin/Runner.Listener"),
+                  "--version") == version)
+    record("prepared", boot() + " " + instance)
+    command("systemctl", "start", WATCH)
+
+
+def conditions(instance):
+    check(not REBOOT.exists() and pristine())
+    check((STATE / "prepared").read_text() == boot() + " " + instance)
+    check(command("systemctl", "is-active", WATCH) == "active")
+    check(command("ip", "-4", "route", "show", "default"))
+    check(command("getent", "ahostsv4", "github.com"))
+    check(command("timedatectl", "show", "--property=NTPSynchronized", "--value") == "yes")
+
+
+def report():
+    info = dict(version=1, state="starting", boot_id=boot(), instance_id="",
+                generation=GENERATION.read_text().strip())
+    if (STATE / "spent").exists():
+        info["state"] = "spent"
+        return info
+    if command("systemctl", "show", "-p", "ActiveState", "--value",
+               "runner-prepare.service") == "failed":
+        info["state"] = "failed"
+        return info
+    if not (STATE / "prepared").exists():
+        return info
+    instance = info["instance_id"] = identity()
+    if not pristine() or any(INBOX.iterdir()):
+        info["state"] = "failed"
+        return info
+    try:
+        conditions(instance)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return info
+    # The controller must request readiness on this boot before staging.
+    # Never accept a blind delivery from a QGA-only controller.
+    armed = STATE / "armed"
+    if not armed.exists():
+        record("armed", boot() + " " + instance)
+    check(armed.read_text() == boot() + " " + instance)
+    check(not (STATE / "spent").exists() and not any(INBOX.iterdir()))
+    info["state"] = "ready"
+    return info
+
+
+def unique(pairs):
+    check(len(dict(pairs)) == len(pairs))
+    return dict(pairs)
+
+
+def parse(data):
+    check(len(data) <= LIMIT)
+    match = re.fullmatch(rb"JIT_CONFIG='([A-Za-z0-9+/]+={0,2})'\n", data)
+    check(match)
+    raw = base64.b64decode(match[1], validate=True)
+    config = json.loads(raw.decode("utf8"), object_pairs_hook=unique)
+    check(isinstance(config, dict) and {".runner", ".credentials"} <= config.keys())
+    check(config.keys() <= {".runner", ".credentials", ".credentials_rsaparams"})
+    for value in config.values():
+        check(isinstance(value, str) and base64.b64decode(value, validate=True))
+    return match[1].decode("ascii")
+
+
+def claim():
+    record("spent", boot())
+    path = INBOX / "jitconfig.env"
+    check(not os.path.lexists(INBOX / "jitconfig.env.tmp"))
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        st = os.fstat(f.fileno())
+        check(stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600)
+        check(st.st_uid == st.st_gid == 0 and st.st_nlink == 1)
+        data = f.read(LIMIT + 1)
+    path.unlink()
+    return parse(data)
+
+
+def consume():
+    encoded = claim()
+    instance = identity()
+    check((STATE / "armed").read_text() == boot() + " " + instance)
+    conditions(instance)
+    command("systemctl", "--no-block", "stop", WATCH)
+    user = pwd.getpwnam("runner")
+    check(user.pw_uid > 0 and user.pw_gid > 0)
+    os.setgroups([])
+    os.setgid(user.pw_gid)
+    os.setuid(user.pw_uid)
+    os.chdir(ROOT)
+    listener = str(ROOT / "bin/Runner.Listener")
+    os.execve(listener, [listener, "run"], {
+        "HOME": user.pw_dir, "USER": "runner", "LANG": "C.UTF-8",
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "ACTIONS_RUNNER_INPUT_JITCONFIG": encoded,
+    })
+
+
+if __name__ == "__main__":
+    try:
+        action, = sys.argv[1:]
+        if action == "--prepare":
+            prepare()
+        elif action == "--json":
+            print(json.dumps(report()))
+        elif action == "--consume":
+            consume()
+        else:
+            sys.exit(2)
+    except Exception:
+        # Do not include exception text, payloads or the environment in logs.
+        if sys.argv[1:] == ["--json"]:
+            print('{"version":1,"state":"failed"}')
+        sys.exit(1)

@@ -12,7 +12,7 @@ cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
 echo "instance-id: iid-$mode-test" > meta-data
 seed=(user-data meta-data)
 nic=none
-if [[ $mode == network ]]; then
+if [[ $mode == network || $mode == runner ]]; then
     mac=52:54:00:12:34:56
     nic="user,model=virtio-net-pci,mac=$mac,restrict=on,ipv6=off"
     sed "s/REPLACE_WITH_VM_MAC/$mac/" "$root/examples/network-config.yaml" > network-config
@@ -27,7 +27,11 @@ if [[ $mode == network ]]; then
         via: 10.0.2.2
 NET
     seed+=(network-config)
-    cat "$root/profiles/99-image-factory.cfg" "$root/tests/network-boot.yaml" > user-data
+    if [[ $mode == runner ]]; then
+        cp "$root/tests/runner-boot.yaml" user-data
+    else
+        cat "$root/profiles/99-image-factory.cfg" "$root/tests/network-boot.yaml" > user-data
+    fi
     first=NETWORK-FIRST-OK
     second=NETWORK-SECOND-OK
 else
@@ -70,14 +74,22 @@ report_failure() {
     fi
 }
 trap report_failure ERR
-timeout 540s qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
+# shellcheck disable=SC2054 # Commas separate QEMU drive options within each argument.
+qemu=(qemu-system-x86_64 -machine "q35,accel=$accel" -cpu "$cpu" -m 2048 -smp 2 \
     -display none -serial file:serial.log -monitor none -nic "$nic" \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=vars.fd -device virtio-scsi-pci,id=scsi0 \
     -drive if=none,id=os,format=qcow2,file=clone.qcow2 \
     -device scsi-hd,drive=os,bus=scsi0.0,bootindex=1 \
     -drive if=none,id=seed,format=raw,readonly=on,file=seed.iso \
-    -device scsi-cd,drive=seed,bus=scsi0.0
+    -device scsi-cd,drive=seed,bus=scsi0.0)
+if [[ $mode == runner ]]; then
+    timeout 1000s python3 "$root/tests/runner_boot.py" "${qemu[@]}" \
+        -device virtio-serial-pci -chardev socket,path=qga.sock,server=on,wait=off,id=qga \
+        -device virtserialport,chardev=qga,name=org.qemu.guest_agent.0
+    exit 0
+fi
+timeout 540s "${qemu[@]}"
 grep -aqF "$first" serial.log
 grep -aqF "$second" serial.log
 echo 'q35 UEFI boot and reboot passed with distinct kernel boot IDs'

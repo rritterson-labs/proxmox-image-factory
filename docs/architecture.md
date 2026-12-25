@@ -4,7 +4,7 @@ The manual build and [linked-clone first boot](manual-deployment.md#linked-clone
 
 ## Decision
 
-The [Ubuntu 26.04 LTS profiles](ubuntu.md) use Codex from npm's latest tag at customization and first boot. Record each resolved version. The Ubuntu 24.04 sources below are upstream comparisons only.
+The [dedicated runner](linux-runner.md) pins the runner release and does not install Codex. The [Ubuntu 26.04 developer profile](ubuntu.md) uses Codex from npm's latest tag at customization and first boot. Record each resolved version. The Ubuntu 24.04 sources below are upstream comparisons only.
 
 Start with a small repository-owned GitHub Actions workflow calling ordinary, locally testable scripts. Use libguestfs and QEMU for disk operations. Keep the image profile compatible with a single QCOW2 path argument so the Open Images workflow remains an option. No fork is needed now.
 
