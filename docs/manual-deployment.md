@@ -54,6 +54,48 @@ Compare `cloud-init query instance_id` with the recorded ID on both boots. It sh
 
 Check `cloud-init status --long`, `ip -br address`, DNS resolution and the kernel reported by `uname -r`. Exit 2 means degraded completion. Inspect `/var/log/cloud-init.log`, `/run/reboot-required` and the upgrade marker before deciding on a manual reboot. Compare `/proc/sys/kernel/random/boot_id` across boots. A clean second boot alone does not prove first-boot success.
 
+## Authenticate GitHub CLI on a Codex clone
+
+After validating the VM and verifying its host fingerprint, connect as the
+account that runs Codex. Substitute your private connection details.
+
+```sh
+ssh -o IdentitiesOnly=yes -i /path/to/codex-key codex@HOST
+```
+
+For persistent access across remote sessions, run this block in Bash on
+the clone. Paste a GitHub personal access token (PAT) at the hidden prompt.
+Use a token scoped to the intended repositories and required operations.
+
+```bash
+(
+  set +x
+  umask 077
+  unset GH_TOKEN GITHUB_TOKEN
+  read -rsp 'GitHub PAT: ' GH_PAT || exit 1
+  echo
+  printf '%s' "$GH_PAT" | gh auth login --hostname github.com \
+    --git-protocol https --with-token || exit 1
+  unset GH_PAT
+  gh auth setup-git --hostname github.com
+)
+```
+
+Open a fresh Codex login session without token environment overrides.
+Confirm the expected identity and substitute a repository the account
+should access. A public repository alone cannot prove private access.
+
+```sh
+gh auth status --hostname github.com
+gh api user --jq .login
+gh repo view OWNER/REPO
+```
+
+On a headless guest, [GitHub CLI](https://cli.github.com/manual/gh_auth_login)
+can fall back to plaintext storage in `~/.config/gh/hosts.yml`. Check the
+reported storage location and restrict access. Never turn an enrolled VM
+into a reusable image or template. See the [private deployment plan](workplan.md).
+
 ## Linked-clone acceptance
 
 The operator accepted the Ubuntu 26.04 Codex first-boot milestone on 2026-12-24. Two linked clones booted with NoCloud, acquired the intended networking, rebooted automatically and supported separate remote Codex sessions after enrollment. Both reported clean cloud-init status after reboot, distinct instance IDs, machine IDs and Ed25519 host fingerprints. Both ran kernel 7.0.0-56-generic and Codex CLI 0.180.0.
