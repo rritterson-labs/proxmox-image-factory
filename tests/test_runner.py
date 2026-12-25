@@ -85,8 +85,24 @@ class Runner(unittest.TestCase):
         tmp.write_bytes(line(VALID))
         self.assertEqual(ready.report()["state"], "starting")
         tmp.rename(ready.INBOX / "jitconfig.env")
+        self.assertEqual(ready.report()["state"], "starting")
+        self.assertFalse((ready.STATE / "failed").exists())
         self.assertEqual(ready.claim(), ready.parse(line(VALID)))
         self.assertEqual(ready.report()["state"], "spent")
+
+    def test_overlapping_admission(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        ready.record("prepared", "boot-A iid-1")
+        self.command.side_effect = lambda name, *args: "yes" if name == "timedatectl" else "active"
+
+        def probe(_):
+            with ready.serialized():
+                return ready.report()["state"]
+
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual(list(pool.map(probe, range(8))), ["ready"] * 8)
+        self.assertEqual(len(list(ready.INBOX.iterdir())), 1)
 
     def test_private_regular_file(self):
         tmp = ready.INBOX / "fixture"

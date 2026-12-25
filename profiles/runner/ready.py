@@ -1,6 +1,8 @@
 #!/usr/bin/python3 -I
 """Single-use Ubuntu worker. No network listener or reusable credentials."""
 import base64
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -69,7 +71,7 @@ def listener_check():
 
 def prepare():
     instance = identity()
-    check(not (STATE / "spent").exists() and not (STATE / "prepared").exists())
+    check(not any((STATE / name).exists() for name in ("failed", "spent", "prepared", "armed")))
     check(pristine() and not any(INBOX.iterdir()))
     pending = STATE / "pending"
     if pending.exists():
@@ -100,6 +102,18 @@ def bound_file(st):
     return f"{st.st_dev}:{st.st_ino}"
 
 
+@contextmanager
+def serialized():
+    # Share a lock across QGA invocations and the systemd watcher. The
+    # descriptor is close-on-exec, including when the listener takes over.
+    fd = os.open(STATE, os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def arm(instance):
     # QGA can override the service umask on creation. It preserves the
     # mode of an existing file, so reserve a private inode before delivery.
@@ -113,14 +127,22 @@ def arm(instance):
             record("armed", f"{boot()} {instance} {bound_file(st)} {st.st_ctime_ns}")
         finally:
             os.close(fd)
-    check(list(INBOX.iterdir()) == [tmp])
-    st = tmp.lstat()
+    # The agent's rename is outside our lock. Seeing the same inode
+    # under its final name means delivery is underway, not corrupt.
+    final = INBOX / "jitconfig.env"
+    check(all(path in (tmp, final) for path in INBOX.iterdir()))
     expected_boot, expected_instance, inode, original_time = armed.read_text().split()
-    check((expected_boot, expected_instance, inode) == (boot(), instance, bound_file(st)))
-    if st.st_size:
-        return False  # Staging is in progress. Never grant another admission.
-    check(str(st.st_ctime_ns) == original_time)
-    return True
+    check((expected_boot, expected_instance) == (boot(), instance))
+    try:
+        st = tmp.lstat()
+    except FileNotFoundError:
+        check(bound_file(final.lstat()) == inode)
+        return False
+    check(bound_file(st) == inode)
+    # Opening an empty file for truncation may change ctime before
+    # any bytes arrive. Never issue another grant during that window.
+    return (not st.st_size and str(st.st_ctime_ns) == original_time
+            and not os.path.lexists(final))
 
 
 def report():
@@ -210,13 +232,17 @@ if __name__ == "__main__":
         if action == "--prepare":
             prepare()
         elif action == "--json":
-            print(json.dumps(report()))
+            with serialized():
+                print(json.dumps(report()))
         elif action == "--consume":
-            consume()
+            with serialized():
+                consume()
         else:
             sys.exit(2)
     except Exception:
         # Do not include exception text, payloads or the environment in logs.
+        if sys.argv[1:] == ["--prepare"] and not (STATE / "failed").exists():
+            record("failed", boot())
         if sys.argv[1:] == ["--json"]:
             print('{"version":1,"state":"failed"}')
         sys.exit(1)

@@ -101,6 +101,14 @@ def probe(vm):
     check(execute("/usr/bin/id", "-Gn", "runner") == "runner", "unexpected groups")
     check(execute("/usr/bin/stat", "-c", "%u:%g:%a", "/opt/actions-runner") == "0:0:700",
           "unsafe inbox")
+    execute("/bin/sh", "-ec", """
+        ! grep -Eq '^(ubuntu|codex|vmadmin):' /etc/passwd || exit 1
+        test "$(getent passwd runner | cut -d: -f7)" = /usr/sbin/nologin
+        test "$(passwd -S runner | cut -d' ' -f2)" = L
+        if command -v sudo >/dev/null; then
+            if runuser -u runner -- sudo -n true >/dev/null 2>&1; then exit 1; fi
+        fi
+    """)
     print("QGA online after required reboot; isolated guest withheld readiness", flush=True)
     # No upstream DNS or NTP on restricted SLIRP. Supply evidence only in
     # this disposable overlay, after proving that missing evidence blocks.

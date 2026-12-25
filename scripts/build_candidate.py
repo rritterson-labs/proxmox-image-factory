@@ -1,10 +1,10 @@
 """Manual, single-use Linux builder. Run from a clean checkout on a disposable host."""
 from contextlib import contextmanager
+import argparse
 import hashlib
 import json
 import os
 import re
-import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -254,7 +254,8 @@ def build(work, profile=CODEX):
                     elapsed_seconds=round(time.monotonic() - start))
     if profile == RUNNER:
         runner_version, kernels = version
-        manifest.update(runner=runner_version, kernel_releases=kernels, runner_sha256=runner_release()[1], generation=generation())
+        manifest.update(runner=runner_version, kernel_releases=kernels,
+                        runner_sha256=runner_release()[1], generation=generation())
     else:
         manifest.update(codex=version)
     meta = out / "manifest.json"
@@ -265,7 +266,10 @@ def build(work, profile=CODEX):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("profile", choices=(CODEX, RUNNER), nargs="?", default=CODEX)
+    args = parser.parse_args()
     require(not os.path.lexists("candidate"), "Refusing to overwrite candidate")
     require(shutil.disk_usage(".").free >= 8 * GIB, "Need at least 8 GiB builder scratch space")
     with tempfile.TemporaryDirectory(dir=".") as directory:
-        build(Path(directory).resolve(), sys.argv[1] if len(sys.argv) == 2 else CODEX).rename("candidate")
+        build(Path(directory).resolve(), args.profile).rename("candidate")
