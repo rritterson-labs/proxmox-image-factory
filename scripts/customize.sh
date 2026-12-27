@@ -42,6 +42,9 @@ case "$profile" in
     ubuntu-codex)
         lists+=("$root/profiles/ubuntu-codex.packages")
         upload "$root/profiles/99-image-factory-codex.cfg" /etc/cloud/cloud.cfg.d/99-image-factory-codex.cfg 0644
+        extra+=(--mkdir /etc/systemd/user)
+        upload "$root/profiles/codex-remote.service" /etc/systemd/user/codex-remote.service 0644
+        extra+=(--run-command 'systemctl --global enable codex-remote.service')
         upload "$root/scripts/install-codex.sh" /usr/local/sbin/image-factory-install-codex 0755
         extra+=(
             --run-command /usr/local/sbin/image-factory-install-codex

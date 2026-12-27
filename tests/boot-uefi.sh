@@ -56,6 +56,11 @@ bootcmd:
     fi
 CLOUD
 fi
+if [[ $mode == network ]]; then
+    # Install the production unit on the overlay with an inert CLI.
+    sed 's/^/      /' "$root/profiles/codex-remote.service" > unit-content
+    sed -i '/^      # CODEX_UNIT$/r unit-content' user-data
+fi
 genisoimage -quiet -output seed.iso -volid cidata -joliet -rock "${seed[@]}"
 case "$LIBGUESTFS_BACKEND_SETTINGS" in
     force_kvm) accel=kvm cpu=host ;;

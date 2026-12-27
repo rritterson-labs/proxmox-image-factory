@@ -1,5 +1,6 @@
 """No actual guest tools, network traffic, upgrades or disk operations."""
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -54,10 +55,11 @@ class Profiles(unittest.TestCase):
             self.assertNotIn("examples/access", args)
             self.assertIn(f"--write /etc/image-factory-profile:{profile}", args)
             uploads = args.split("--upload ")[1:]
-            self.assertEqual(len(uploads), 4 if profile == "ubuntu-codex" else 2)
+            self.assertEqual("systemctl --global enable codex-remote.service" in args, profile == "ubuntu-codex")
+            self.assertEqual(len(uploads), 5 if profile == "ubuntu-codex" else 2)
             for upload in uploads:
                 dest = upload.split(" --run-command")[0].rsplit(":", 1)[1]
-                mode = "0644" if dest.endswith(".cfg") else "0755"
+                mode = "0644" if dest.endswith((".cfg", ".service")) else "0755"
                 self.assertIn(f"--run-command chown 0:0 -- '{dest}' --chmod {mode}:{dest}", upload)
 
     def test_package_probe(self):
@@ -84,6 +86,7 @@ class Profiles(unittest.TestCase):
     def first_boot(self, fail="", profile="ubuntu-codex", installer=True):
         (self.work / "profile").write_text(profile)
         self.stub("apt-get", '[[ -z "$FAIL" || "$*" != *"$FAIL"* ]]')
+        self.stub("loginctl", '[[ "$FAIL" != linger && "$*" == "enable-linger codex" ]]')
         if installer:
             self.stub("refresh", 'echo refresh >> "$LOG"; [[ "$FAIL" != refresh ]]')
         script = (SCRIPTS / "first-boot.sh").read_text()
@@ -97,11 +100,13 @@ class Profiles(unittest.TestCase):
         log = self.log.read_text()
         self.assertLess(log.index("update"), log.index("full-upgrade"))
         self.assertLess(log.index("full-upgrade"), log.index("refresh"))
+        self.assertLess(log.index("refresh"), log.index("enable-linger codex"))
         self.assertTrue((self.work / "done").exists())
 
     def test_base_without_cli(self):
         self.assertEqual(self.first_boot(profile="ubuntu-base", installer=False).returncode, 0)
         self.assertIn("full-upgrade", self.log.read_text())
+        self.assertNotIn("linger", self.log.read_text())
         self.assertTrue((self.work / "done").exists())
 
     def test_missing_installer_blocks_codex(self):
@@ -120,7 +125,7 @@ class Profiles(unittest.TestCase):
         self.assertFalse((self.work / "done").exists())
 
     def test_failures_block_success(self):
-        for step in ("update", "full-upgrade", "refresh"):
+        for step in ("update", "full-upgrade", "refresh", "linger"):
             with self.subTest(step=step):
                 self.assertNotEqual(self.first_boot(step).returncode, 0)
                 self.assertFalse((self.work / "done").exists())
@@ -129,3 +134,20 @@ class Profiles(unittest.TestCase):
         script = (SCRIPTS / "install-codex.sh").read_text()
         self.assertIn("@openai/codex@latest", script)
         self.assertIn("codex --version", script)
+
+    def test_remote_start_requires_saved_opt_in(self):
+        unit = (ROOT / "profiles/codex-remote.service").read_text()
+        self.assertIn("ConditionUser=codex", unit)
+        self.assertIn("ExecStart=/usr/local/bin/codex app-server daemon start", unit)
+        check = next(line.removeprefix("ExecCondition=") for line in unit.splitlines()
+                     if line.startswith("ExecCondition="))
+        command = shlex.split(check.replace("%h", str(self.work)))
+        settings = self.work / ".codex/app-server-daemon/settings.json"
+        settings.parent.mkdir(parents=True)
+        for raw in (None, "{}", "malformed", '{"remoteControlEnabled":false}',
+                    '{"remoteControlEnabled":"true"}', '{"remoteControlEnabled":true}'):
+            with self.subTest(raw=raw):
+                if raw is not None:
+                    settings.write_text(raw)
+                result = subprocess.run(command, capture_output=True)
+                self.assertEqual(result.returncode == 0, raw == '{"remoteControlEnabled":true}')
