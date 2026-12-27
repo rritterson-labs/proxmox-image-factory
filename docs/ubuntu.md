@@ -55,7 +55,7 @@ GitHub runs independent checks on Ubuntu 26.04. The three guest jobs each downlo
 
 - **validate** runs lint, fixture tests, policy checks and real GnuPG signature checks.
 - **cloud-init** validates the public access example in an Ubuntu container. Validate the real SSH keys privately.
-- **codex-cli** exercises the actual latest CLI installer in a disposable Ubuntu 26.04 container and checks its recorded version.
+- **codex-cli** exercises the actual latest CLI installer in a disposable Ubuntu 26.04 container and checks its recorded version and verifies the daemon and remote-control commands with `--help`.
 - **guest (packages)** checks the installed virt-customize parser, then resolves Ubuntu and npm hosts inside the appliance, checks npm HTTPS access, requires a successful signed APT refresh and simulates installation of the actual Codex package list. It does not install the toolchain.
 - **guest (network)** boots an uncustomized signed Ubuntu overlay with an isolated VirtIO NIC, QEMU DHCP and the [network example](../examples/network-config.yaml). It simulates the upgrade and reboot markers, exercises the production power-state condition and checks DHCP, interface stability and clean completion across one reboot. It also installs the Codex user service with an inert CLI, models opt-in on the first boot and verifies one invocation as codex on the second boot without SSH. It does not install packages, contact Proxmox or establish a real remote session.
 - **guest (firmware)** grows the partition and filesystem, checks the EFI fallback loader, then uses an isolated overlay with fresh OVMF variables, q35, VirtIO SCSI and no NIC. NoCloud boot commands require Linux EFI mode and distinct kernel boot IDs on both sides of a reboot.

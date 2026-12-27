@@ -79,7 +79,7 @@ The linked-clone result does not establish independent full-clone storage, negat
 
 ## Remote control after reboot
 
-On each provisioned clone, sign in privately as `codex`, run `codex remote-control start` and complete enrollment. Never enroll the template. The image enables systemd lingering for `codex` so the [user service](../profiles/codex-remote.service) runs without an interactive login. It checks the saved `remoteControlEnabled` preference in `~/.codex/app-server-daemon/settings.json` before starting. Missing or disabled settings skip startup. The service retries failed starts every 30 seconds and does not supervise the daemon after startup.
+On each provisioned clone, sign in privately as `codex`, run `codex remote-control start` and complete enrollment. Never enroll the template. The image enables systemd lingering for `codex` so the [user service](../profiles/codex-remote.service) runs without an interactive login. It checks the saved `remoteControlEnabled` preference in `~/.codex/app-server-daemon/settings.json` before running `codex app-server daemon start`. This command reloads the preference under the daemon lock so a concurrent opt-out is respected. Missing or disabled settings skip startup. The service retries failed starts every 30 seconds and does not supervise the daemon after startup.
 
 To verify a clone, confirm it is online, reboot it from Proxmox and wait for it to return in the remote client **before any SSH login**. Open a new session and confirm the hostname and changed boot ID. If it stays offline, inspect the following as `codex` after recording the failure.
 

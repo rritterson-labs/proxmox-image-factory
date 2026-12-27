@@ -138,7 +138,7 @@ class Profiles(unittest.TestCase):
     def test_remote_start_requires_saved_opt_in(self):
         unit = (ROOT / "profiles/codex-remote.service").read_text()
         self.assertIn("ConditionUser=codex", unit)
-        self.assertIn("ExecStart=/usr/local/bin/codex remote-control start", unit)
+        self.assertIn("ExecStart=/usr/local/bin/codex app-server daemon start", unit)
         check = next(line.removeprefix("ExecCondition=") for line in unit.splitlines()
                      if line.startswith("ExecCondition="))
         command = shlex.split(check.replace("%h", str(self.work)))

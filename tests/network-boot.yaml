@@ -18,7 +18,7 @@ write_files:
       set -eu
       test "$(id -un)" = codex
       test "$HOME" = /home/codex
-      test "$*" = "remote-control start"
+      test "$*" = "app-server daemon start"
       cat /proc/sys/kernel/random/boot_id >> "$HOME/remote-starts"
 
 bootcmd:

@@ -8,7 +8,7 @@ StartLimitIntervalSec=0
 Type=oneshot
 # Never turn an explicit disable into an enable at boot.
 ExecCondition=/usr/bin/python3 -I -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("remoteControlEnabled") is not True)' %h/.codex/app-server-daemon/settings.json
-ExecStart=/usr/local/bin/codex remote-control start
+ExecStart=/usr/local/bin/codex app-server daemon start
 RemainAfterExit=yes
 Restart=on-failure
 RestartSec=30s
