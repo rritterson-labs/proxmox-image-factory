@@ -1,8 +1,10 @@
 """Manual, single-use Linux builder. Run from a clean checkout on a disposable host."""
 from contextlib import contextmanager
+import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,6 +20,10 @@ else:
 SIGNER = "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"
 SOURCE = "https://cloud-images.ubuntu.com/releases/resolute/release/"
 NAME = "ubuntu-codex-26.04-amd64.qcow2"
+RUNNER = "ubuntu-runner"
+CODEX = "ubuntu-codex"
+RUNNER_NAME = "ubuntu-runner-26.04-amd64.qcow2"
+RUNNER_FILES = Path(__file__).resolve().parents[1] / "profiles/runner"
 GIB = 1024**3
 SIZE = 32 * GIB
 
@@ -115,20 +121,72 @@ def inspect_efi(g):
     g.umount_all()
 
 
-def inspect_root(g):
+def runner_release():
+    version, digest = (RUNNER_FILES / "release").read_text().split()
+    require(re.fullmatch(r"2[.]\d+[.]\d+", version) and re.fullmatch("[a-f0-9]{64}", digest),
+            "Invalid runner release pin")
+    return version, digest
+
+
+def runner_archive(directory):
+    version, digest = runner_release()
+    filename = f"actions-runner-linux-x64-{version}.tar.gz"
+    path = directory / filename
+    fetch(f"https://github.com/actions/runner/releases/download/v{version}/{filename}", path)
+    require(checksum(path) == digest, "Runner archive digest mismatch")
+    return path
+
+
+def generation():
+    return "-".join(os.environ[key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+
+
+def inspect_runner(g):
+    version, digest = runner_release()
+    require(g.cat("/etc/runner-release").split() == [version, digest], "Runner pin mismatch")
+    require(g.cat("/etc/runner-generation").strip() == generation(), "Wrong generation")
+    require(g.is_file("/opt/runner/bin/Runner.Listener"), "Runner missing")
+    require(g.is_symlink("/etc/systemd/system/cloud-init.target.wants/runner-prepare.service"),
+            "Bootstrap not enabled")
+    for unit in ("ssh.service", "ssh.socket"):
+        require(g.readlink("/etc/systemd/system/" + unit) == "/dev/null", "SSH not masked")
+    for name in ("codex", "vmadmin", "ubuntu"):
+        require(not any(line.startswith(name + ":") for line in g.cat("/etc/passwd").splitlines()),
+                "Unexpected user")
+    for pattern in ("/opt/actions-runner/*", "/var/lib/runner-guard/*", "/opt/runner/.runner*",
+                    "/opt/runner/.credentials*", "/opt/runner/_work", "/opt/runner/_diag",
+                    "/runner.tar.gz", "/usr/local/bin/codex", "/var/lib/cloud/scripts/per-instance/10-image-factory"):
+        require(not g.glob_expand(pattern), f"Unexpected runner state matching {pattern}")
+    kernels = sorted(Path(path).name for path in g.glob_expand("/usr/lib/modules/*")
+                     if g.is_dir(path) and g.is_file(path + "/modules.dep"))
+    require(kernels, "No installed runner kernel")
+    return version, kernels
+
+
+def inspect_root(g, profile=CODEX):
     root = g.findfs_label("cloudimg-rootfs")
     g.mount_ro(root, "/")
     stats = g.statvfs("/")
     require(stats["blocks"] * stats["frsize"] > 28 * GIB, "Root did not grow")
     require(stats["bavail"] * stats["frsize"] >= GIB, "Less than 1 GiB free in guest")
     require('VERSION_ID="26.04"' in g.cat("/etc/os-release"), "Unexpected Ubuntu release")
-    require(g.cat("/etc/image-factory-profile").strip() == "ubuntu-codex", "Wrong profile")
-    for path, mode in (
+    require(g.cat("/etc/image-factory-profile").strip() == profile, "Wrong profile")
+    files = (
         ("/etc/cloud/cloud.cfg.d/99-image-factory.cfg", 0o644),
         ("/etc/cloud/cloud.cfg.d/99-image-factory-codex.cfg", 0o644),
         ("/usr/local/sbin/image-factory-install-codex", 0o755),
         ("/var/lib/cloud/scripts/per-instance/10-image-factory", 0o755),
-    ):
+    )
+    if profile == RUNNER:
+        files = [
+            ("/etc/cloud/cloud.cfg.d/99-image-factory-runner.cfg", 0o644),
+            ("/etc/systemd/system/qemu-guest-agent.service.d/runner.conf", 0o644),
+            ("/etc/runner-release", 0o644),
+            ("/usr/local/libexec/runner-ready", 0o755),
+            ("/opt/actions-runner", 0o700), ("/var/lib/runner-guard", 0o700),
+        ] + [("/etc/systemd/system/" + unit, 0o644) for unit in
+             ("runner-prepare.service", "runner-inbox.service", "runner-inbox.path")]
+    for path, mode in files:
         st = g.statns(path)
         require(st["st_uid"] == st["st_gid"] == 0 and st["st_mode"] & 0o7777 == mode,
                 f"Unsafe ownership or mode on {path}")
@@ -138,6 +196,8 @@ def inspect_root(g):
                     "/var/lib/cloud/instances/*", "/var/lib/cloud/seed/*/*",
                     "/var/lib/systemd/random-seed"):
         require(not g.glob_expand(pattern), f"Unexpected guest state matching {pattern}")
+    if profile == RUNNER:
+        return inspect_runner(g)
     version = g.cat("/var/lib/image-factory/codex-build-version").strip()
     require(version and g.is_file("/usr/local/bin/codex", followsymlinks=True),
             "Codex CLI missing")
@@ -152,50 +212,64 @@ def checksum(path):
     return digest.hexdigest()
 
 
-def customize(disk, *, check_packages=False):
+def customize(disk, *, check_packages=False, profile=CODEX):
     # libguestfs 1.58 probes "passt --help" and selects QEMU user networking
     # when unavailable. Only change PATH for this child, never the host or disk.
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "passt"
         probe.write_text("#!/bin/sh\nexit 127\n")
         probe.chmod(0o700)
-        env = dict(os.environ, PROFILE="ubuntu-codex",
+        env = dict(os.environ, PROFILE=profile,
                    PATH=directory + os.pathsep + os.environ["PATH"])
+        if profile == RUNNER and not check_packages:
+            env.update(RUNNER_ARCHIVE=str(runner_archive(Path(directory))),
+                       RUNNER_GENERATION=generation())
         args = ["--check-packages"] if check_packages else []
         run("bash", "scripts/customize.sh", disk, *args, env=env)
 
 
-def build(work):
+def build(work, profile=CODEX):
+    require(profile in (CODEX, RUNNER), "Unknown candidate profile")
+    name = RUNNER_NAME if profile == RUNNER else NAME
     start = time.monotonic()
     disk = work / "work.qcow2"
     source_hash = download(work, disk)
     check_disk(disk)
     expand(disk)
-    customize(disk)
+    customize(disk, profile=profile)
     out = work / "candidate"
     out.mkdir()
-    image = out / NAME
+    image = out / name
     run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "-c", disk, image)
     check_disk(image, final=True)
     with appliance(image, True) as g:
         inspect_efi(g)
-        version = inspect_root(g)
-    manifest = dict(image=NAME, virtual_bytes=SIZE, file_bytes=image.stat().st_size,
+        version = inspect_root(g, profile)
+    manifest = dict(image=name, virtual_bytes=SIZE, file_bytes=image.stat().st_size,
                     sha256=checksum(image), architecture="amd64", ubuntu="26.04",
-                    profile="ubuntu-codex", codex=version, source=SOURCE + IMAGE,
+                    profile=profile, source=SOURCE + IMAGE,
                     source_sha256=source_hash, signer=SIGNER, commit=os.environ["GITHUB_SHA"],
                     ref=os.environ["GITHUB_REF"], acceleration=os.environ["LIBGUESTFS_BACKEND_SETTINGS"],
                     run_id=os.environ["GITHUB_RUN_ID"], run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                     elapsed_seconds=round(time.monotonic() - start))
+    if profile == RUNNER:
+        runner_version, kernels = version
+        manifest.update(runner=runner_version, kernel_releases=kernels,
+                        runner_sha256=runner_release()[1], generation=generation())
+    else:
+        manifest.update(codex=version)
     meta = out / "manifest.json"
     meta.write_text(json.dumps(manifest, indent=2) + "\n")
     (out / "SHA256SUMS").write_text(
-        f"{manifest['sha256']}  {NAME}\n{checksum(meta)}  manifest.json\n")
+        f"{manifest['sha256']}  {name}\n{checksum(meta)}  manifest.json\n")
     return out
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("profile", choices=(CODEX, RUNNER), nargs="?", default=CODEX)
+    args = parser.parse_args()
     require(not os.path.lexists("candidate"), "Refusing to overwrite candidate")
     require(shutil.disk_usage(".").free >= 8 * GIB, "Need at least 8 GiB builder scratch space")
     with tempfile.TemporaryDirectory(dir=".") as directory:
-        build(Path(directory).resolve()).rename("candidate")
+        build(Path(directory).resolve(), args.profile).rename("candidate")

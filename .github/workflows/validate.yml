@@ -65,11 +65,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [packages, firmware, network]
+        stage: [packages, firmware, network, runner]
     env:
       LIBGUESTFS_BACKEND: direct
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.stage == 'runner' && 55 || 20 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -91,3 +91,7 @@ jobs:
       - name: Check NoCloud DHCP and a single policy-driven reboot
         if: matrix.stage == 'network'
         run: bash scripts/runner-accel.sh network
+
+      - name: Customize and qualify the disposable runner over QGA
+        if: matrix.stage == 'runner'
+        run: bash scripts/runner-accel.sh runner

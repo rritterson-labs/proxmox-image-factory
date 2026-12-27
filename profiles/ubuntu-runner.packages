@@ -1,0 +1,13 @@
+ca-certificates
+cloud-init
+qemu-guest-agent
+chrony
+git
+curl
+unzip
+python3
+libicu78
+libkrb5-3
+libssl3t64
+liblttng-ust1t64
+zlib1g

@@ -6,4 +6,6 @@ The [Ubuntu validation suite](ubuntu.md#validation), [manual candidate build](..
 
 1. [ ] **Trusted release.** Require approval, signed manifest, provenance and an independent verification test. Reject wrong signer, stale approval and changed bytes. Keep PR workflows read-only. Withhold proprietary payloads unless distribution is permitted.
 2. [ ] **Private deployment pilot.** Record version-specific token checks and storage preflight in the operator's private repo. Exercise direct upload, managed import to RBD, template conversion, restricted clone, negative ACL tests, interrupted task recovery, promotion and rollback in a disposable pool. No automated deletion.
-3. [ ] **Operations.** Test secondary owner failover, stale pools and dependent clones. Propose weekly upstream review PRs and security-triggered refreshes even when the base serial is unchanged. Require review before scheduling. Track last known good and quarantined digests separately. Add a Linux runner profile once the [consumer](https://github.com/rritterson-labs/proxmox-actions-runner) defines readiness and bootstrap compatibility.
+3. [ ] **Operations.** Test secondary owner failover, stale pools and dependent clones. Propose weekly upstream review PRs and security-triggered refreshes even when the base serial is unchanged. Require review before scheduling. Track last known good and quarantined digests separately.
+
+The [Linux runner profile](linux-runner.md) has a separate manual workflow. Qualify its controller readiness checks, recovery and private isolation before live registration.

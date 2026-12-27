@@ -96,3 +96,17 @@ class Candidate(unittest.TestCase):
             for name in (builder.NAME, "manifest.json"):
                 digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
                 self.assertIn(f"{digest}  {name}\n", (out / "SHA256SUMS").read_text())
+
+        with tempfile.TemporaryDirectory() as directory:
+            version, digest = builder.runner_release()
+            inspect.return_value = version, ["test-generic"]
+            self.g.vfs_type.side_effect = ["ext4", "vfat"]
+            self.enterContext(patch.object(builder, "runner_archive", return_value="fixture"))
+            out = builder.build(Path(directory), builder.RUNNER)
+            check.assert_called_with(out / builder.RUNNER_NAME, final=True)
+            meta = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(meta["runner_sha256"], digest)
+            self.assertEqual(meta["generation"], "abc-1-2")
+            self.assertEqual(meta["kernel_releases"], ["test-generic"])
+            self.assertNotIn("codex", meta)
+            self.assertIn(builder.RUNNER_NAME, (out / "SHA256SUMS").read_text())
