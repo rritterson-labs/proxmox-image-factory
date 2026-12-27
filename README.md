@@ -1,5 +1,7 @@
 # Proxmox Image Factory
 
+The [dedicated Linux runner profile](docs/linux-runner.md) builds a separate disposable worker for private qualification.
+
 Build an Ubuntu 26.04 LTS x86-64 development VM with Codex, Git, GitHub CLI, Go and a compiler toolchain. The download is a compressed QCOW2 disk with 32 GiB of virtual capacity. You can expand it in Proxmox before first boot.
 
 ## Build and download

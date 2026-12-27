@@ -14,10 +14,11 @@ Use Canonical's [Resolute amd64 release](https://cloud-images.ubuntu.com/release
 
 | PROFILE | Contents |
 | --- | --- |
+| ubuntu-runner | [Disposable Linux runner](linux-runner.md) with separate packages, account, readiness checks and reboot policy. The developer first-boot procedure below does not apply. |
 | ubuntu-base | [Base packages](../profiles/ubuntu-base.packages), including SSH, cloud-init and QEMU guest agent. Supply a separate user policy. |
 | ubuntu-codex (default) | Base plus [development tools](../profiles/ubuntu-codex.packages), including compilers, Go, Node/npm, Git, gh and Python venv. Includes the CLI and restricted default account policy. |
 
-All uploaded scripts and policy files must belong to root in the guest. The hook runs guest chown immediately after each upload to avoid the version-dependent --chown parser, then explicitly sets mode 0755 on scripts and 0644 on policy files because [virt-customize preserves source ownership](https://libguestfs.org/virt-customize.1.html#upload-FILE:DEST). Verify the numeric ownership and modes on the candidate before deployment. The build writes the selected profile to `/etc/image-factory-profile`. A missing or invalid profile fails first-boot provisioning. A Codex guest must successfully run the installer even if its build already includes a working CLI.
+All uploaded scripts and policy files must belong to root in the guest. The hook runs guest chown immediately after each upload to avoid the version-dependent --chown parser, then explicitly sets mode 0755 on scripts and 0644 on policy files because [virt-customize preserves source ownership](https://libguestfs.org/virt-customize.1.html#upload-FILE:DEST). Verify the numeric ownership and modes on the candidate before deployment. The build writes the selected profile to `/etc/image-factory-profile`. A missing or invalid profile fails first-boot provisioning. A Codex guest must successfully run the installer even if its build already includes a working CLI. The installer checks that the CLI exposes the required daemon and remote-control commands with `--help`.
 
 ## Clone access
 
@@ -51,13 +52,14 @@ ruby tests/check_policy.rb
 python3 -B -m unittest discover -s tests -v
 ```
 
-GitHub runs independent checks on Ubuntu 26.04. The three guest jobs each download and authenticate a fresh Canonical cloud disk. They run in parallel and discard their work.
+GitHub runs independent checks on Ubuntu 26.04. The four guest jobs each download and authenticate a fresh Canonical cloud disk. They run in parallel and discard their work.
 
 - **validate** runs lint, fixture tests, policy checks and real GnuPG signature checks.
 - **cloud-init** validates the public access example in an Ubuntu container. Validate the real SSH keys privately.
 - **codex-cli** exercises the actual latest CLI installer in a disposable Ubuntu 26.04 container and checks its recorded version.
+- **guest (runner)** checks a fully customized disposable worker through the [QGA probe](linux-runner.md#test-boundary).
 - **guest (packages)** checks the installed virt-customize parser, then resolves Ubuntu and npm hosts inside the appliance, checks npm HTTPS access, requires a successful signed APT refresh and simulates installation of the actual Codex package list. It does not install the toolchain.
-- **guest (network)** boots an uncustomized signed Ubuntu overlay with an isolated VirtIO NIC, QEMU DHCP and the [network example](../examples/network-config.yaml). It simulates the upgrade and reboot markers, exercises the production power-state condition and checks DHCP, interface stability and clean completion across one reboot. It does not install packages or contact Proxmox.
+- **guest (network)** boots an uncustomized signed Ubuntu overlay with an isolated VirtIO NIC, QEMU DHCP and the [network example](../examples/network-config.yaml). It simulates the upgrade and reboot markers, exercises the production power-state condition and checks DHCP, interface stability and clean completion across one reboot. It also installs the Codex user service with an inert CLI, models opt-in on the first boot and verifies one invocation as codex on the second boot without SSH. It does not install packages, contact Proxmox or establish a real remote session.
 - **guest (firmware)** grows the partition and filesystem, checks the EFI fallback loader, then uses an isolated overlay with fresh OVMF variables, q35, VirtIO SCSI and no NIC. NoCloud boot commands require Linux EFI mode and distinct kernel boot IDs on both sides of a reboot.
 
 The manual workflow repeats the firmware test on the compressed, customized candidate before upload. This early boot probe deliberately stops before the first-boot upgrade. Test full provisioning, SSH roles, guest agent, identity and reboot behavior on a [Proxmox VM or clone](manual-deployment.md).

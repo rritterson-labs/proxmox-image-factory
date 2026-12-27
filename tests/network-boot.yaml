@@ -1,6 +1,26 @@
 # Appended to the production reboot policy on an uncustomized test overlay.
 # This fixture supplies the success and reboot markers without installing updates.
 hostname: network-test
+users:
+  - name: codex
+    lock_passwd: true
+    sudo: null
+    shell: /bin/bash
+write_files:
+  - path: /etc/systemd/user/codex-remote.service
+    permissions: '0644'
+    content: |
+      # CODEX_UNIT
+  - path: /usr/local/bin/codex
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      test "$(id -un)" = codex
+      test "$HOME" = /home/codex
+      test "$*" = "app-server daemon start"
+      cat /proc/sys/kernel/random/boot_id >> "$HOME/remote-starts"
+
 bootcmd:
   - |
     set -eu
@@ -51,6 +71,12 @@ bootcmd:
             test ! -e /run/image-factory-upgraded
             sh /run/check-network
             cmp /var/lib/test-first-interface /run/test-interface
+            for attempt in $(seq 1 60); do
+                test -s /home/codex/remote-starts && break
+                sleep 1
+            done
+            test "$(cat /home/codex/remote-starts)" = "$(cat /proc/sys/kernel/random/boot_id)"
+            test "$(loginctl show-user codex -p Linger --value)" = yes
             echo NETWORK-SECOND-OK > /dev/ttyS0
         '
     fi
@@ -60,5 +86,12 @@ runcmd:
     test "$(wc -l < /var/lib/test-boot-ids)" -eq 1
     sh /run/check-network || { systemctl --no-block poweroff; exit 1; }
     cp /run/test-interface /var/lib/test-first-interface
+    systemctl --global enable codex-remote.service
+    loginctl enable-linger codex
+    systemctl start "user@$(id -u codex).service"
+    test ! -e /home/codex/remote-starts
+    # Model the per-user opt-in without any credentials or live connection.
+    install -d -o codex -g codex /home/codex/.codex/app-server-daemon
+    echo '{"remoteControlEnabled":true}' > /home/codex/.codex/app-server-daemon/settings.json
     touch /run/image-factory-upgraded /run/reboot-required
     echo NETWORK-FIRST-OK > /dev/ttyS0
