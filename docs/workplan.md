@@ -2,7 +2,7 @@
 
 Temporary tracking document. [Architecture and audit](architecture.md) records the decisions. Each implementation PR should replace completed items with links to tests, code or runbooks. Retire this file and its README link when the remaining decisions have permanent homes.
 
-The [Ubuntu validation suite](ubuntu.md#validation), [manual candidate build](../.github/workflows/build-codex.yml) and [accepted Codex clone procedure](manual-deployment.md#linked-clone-acceptance) are documented. The remaining work starts with release trust.
+The [Ubuntu validation suite](ubuntu.md#validation), [manual candidate build](../.github/workflows/build-codex.yml) and [accepted Codex clone procedure](manual-deployment.md#linked-clone-acceptance) are documented. Verify [remote control after reboot](manual-deployment.md#remote-control-after-reboot) on the next enrolled clone. The remaining release work starts with release trust.
 
 1. [ ] **Trusted release.** Require approval, signed manifest, provenance and an independent verification test. Reject wrong signer, stale approval and changed bytes. Keep PR workflows read-only. Withhold proprietary payloads unless distribution is permitted.
 2. [ ] **Private deployment pilot.** Record version-specific token checks and storage preflight in the operator's private repo. Exercise direct upload, managed import to RBD, template conversion, restricted clone, negative ACL tests, interrupted task recovery, promotion and rollback in a disposable pool. No automated deletion.

@@ -126,6 +126,7 @@ def inspect_root(g):
     for path, mode in (
         ("/etc/cloud/cloud.cfg.d/99-image-factory.cfg", 0o644),
         ("/etc/cloud/cloud.cfg.d/99-image-factory-codex.cfg", 0o644),
+        ("/etc/systemd/user/codex-remote.service", 0o644),
         ("/usr/local/sbin/image-factory-install-codex", 0o755),
         ("/var/lib/cloud/scripts/per-instance/10-image-factory", 0o755),
     ):
@@ -134,13 +135,16 @@ def inspect_root(g):
                 f"Unsafe ownership or mode on {path}")
     require(not g.cat("/etc/machine-id").strip(), "Machine ID present")
     for pattern in ("/etc/ssh/ssh_host_*_key", "/root/.ssh/*", "/home/*/.ssh/*",
-                    "/root/.codex/auth.json", "/home/*/.codex/auth.json",
+                    "/root/.codex/auth.json", "/home/*/.codex/auth.json", "/home/*/.codex/app-server-daemon/*",
                     "/var/lib/cloud/instances/*", "/var/lib/cloud/seed/*/*",
                     "/var/lib/systemd/random-seed"):
         require(not g.glob_expand(pattern), f"Unexpected guest state matching {pattern}")
     version = g.cat("/var/lib/image-factory/codex-build-version").strip()
     require(version and g.is_file("/usr/local/bin/codex", followsymlinks=True),
             "Codex CLI missing")
+    unit = "/etc/systemd/user/codex-remote.service"
+    enabled = "/etc/systemd/user/default.target.wants/codex-remote.service"
+    require(g.is_symlink(enabled) and g.realpath(enabled) == unit, "Remote startup unit disabled")
     return version
 
 
