@@ -26,9 +26,13 @@ GIB = 1024**3
 SIZE = 32 * GIB
 
 
+class ImageCheckError(ValueError):
+    """A failed invariant described by the builder, never by the guest."""
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise ImageCheckError(message)
 
 
 def run(*args, **kwargs):
@@ -271,3 +275,7 @@ def build(work, profile=CODEX, stage=nullcontext):
         (out / "SHA256SUMS").write_text(
             f"{manifest['sha256']}  {name}\n{checksum(meta)}  manifest.json\n")
     return out
+
+
+if __name__ == "__main__":
+    raise SystemExit("Use /usr/bin/python3 -B scripts/build.py PROFILE --output NEW_DIRECTORY")

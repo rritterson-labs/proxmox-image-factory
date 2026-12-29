@@ -1,5 +1,6 @@
 """Build and qualify one Ubuntu image in a new output directory."""
 import argparse
+import hashlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
@@ -108,6 +109,8 @@ class Report:
             yield
         except BaseException as exc:
             item.update(status="failed", category=failure(exc))
+            if isinstance(exc, builder.ImageCheckError):
+                print(f"Image check failed: {exc}", file=sys.stderr)
             if isinstance(exc, subprocess.CalledProcessError):
                 item["exit_code"] = exc.returncode
             self.data.update(failed_stage=name, status="failed")
@@ -125,10 +128,23 @@ class Report:
         files = [self.path / "results.json", *sorted(self.path.glob("*.log"))]
         (self.path / "SHA256SUMS").write_text("".join(
             f"{builder.checksum(f)}  {f.name}\n" for f in files))
+        verify(self.path)
 
 
 def verify(bundle):
     builder.run("sha256sum", "--strict", "-c", "SHA256SUMS", cwd=bundle)
+
+
+def bundle_digest(bundle, name):
+    expected = {name, "manifest.json", "SHA256SUMS"}
+    files = list(bundle.iterdir())
+    builder.require({p.name for p in files} == expected and
+                    all(p.is_file() and not p.is_symlink() for p in files),
+                    "Unexpected candidate contents")
+    data = (bundle / "SHA256SUMS").read_bytes()
+    pattern = r"[0-9a-f]{64}  " + re.escape(name) + r"\n[0-9a-f]{64}  manifest[.]json\n"
+    builder.require(re.fullmatch(pattern.encode(), data), "Incomplete candidate checksum list")
+    return hashlib.sha256(data).hexdigest()
 
 
 def qualify(profile, output, scratch, github=False):
@@ -142,17 +158,18 @@ def qualify(profile, output, scratch, github=False):
         with tempfile.TemporaryDirectory(dir=scratch) as directory:
             bundle = builder.build(Path(directory), profile, report.stage)
             with report.stage("boot"):
+                pinned = bundle_digest(bundle, name)
                 builder.run("bash", "tests/boot-uefi.sh", bundle / name, mode)
             with report.stage("verify"):
+                builder.require(bundle_digest(bundle, name) == pinned, "Checksums changed during boot")
                 verify(bundle)
-                report.data["bundle_sha256sums"] = builder.checksum(bundle / "SHA256SUMS")
+                report.data["bundle_sha256sums"] = pinned
             with report.stage("publish"):
                 # The destination can be a different filesystem. Verify its bytes
                 # before exposing the final directory under the candidate name.
-                with tempfile.TemporaryDirectory(dir=output) as staging:
+                with tempfile.TemporaryDirectory(dir=output, prefix=".pending-") as staging:
                     copy = shutil.copytree(bundle, Path(staging) / "bundle")
-                    if builder.checksum(copy / "SHA256SUMS") != report.data["bundle_sha256sums"]:
-                        raise ValueError("Checksum file changed")
+                    builder.require(bundle_digest(copy, name) == pinned, "Checksum copy mismatch")
                     verify(copy)
                     copy.rename(output / "candidate")
         report.data["status"] = "passed"
@@ -171,12 +188,14 @@ def main():
     parser.add_argument("--scratch", type=Path, default=Path(tempfile.gettempdir()))
     parser.add_argument("--github", action="store_true", help="use the current Actions run identity")
     args = parser.parse_args()
-    os.umask(0o077)
     output, scratch = args.output.absolute(), args.scratch.resolve()
     os.chdir(ROOT)
     try:
         qualify(args.profile, output, scratch, args.github)
     except (Exception, KeyboardInterrupt) as exc:
+        if isinstance(exc, RuntimeError):
+            # Keep library diagnostics on the operator console, out of the report.
+            print("Builder runtime failure:", ascii(str(exc))[:1500], file=sys.stderr)
         print(f"Build failed ({failure(exc)}). Check output access and diagnostics/results.json.",
               file=sys.stderr)
         return 1

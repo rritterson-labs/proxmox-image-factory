@@ -57,7 +57,10 @@ class Portable(unittest.TestCase):
             image = work / (build.builder.NAME if profile == build.builder.CODEX
                             else build.builder.RUNNER_NAME)
             image.write_bytes(b"test")
-            (work / "SHA256SUMS").write_text(f"{build.builder.checksum(image)}  {image.name}\n")
+            meta = work / "manifest.json"
+            meta.write_text("{}")
+            (work / "SHA256SUMS").write_text("".join(
+                f"{build.builder.checksum(p)}  {p.name}\n" for p in (image, meta)))
             return work
 
         original = build.builder.run
@@ -106,6 +109,34 @@ class Portable(unittest.TestCase):
                 self.simulate(build.builder.CODEX, lambda *args: None)
         self.assertEqual(self.report()["failed_stage"], "publish")
         self.assertEqual(list(self.out.iterdir()), [self.diag])
+
+    def test_legacy_entry_point_fails_closed(self):
+        result = subprocess.run([sys.executable, "-B", "scripts/build_candidate.py"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("scripts/build.py", result.stderr)
+
+    def test_partial_list_rejected(self):
+        def truncate(image, mode):
+            sums = image.parent / "SHA256SUMS"
+            sums.write_text(sums.read_text().splitlines()[0] + "\n")
+
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.simulate(build.builder.CODEX, truncate)
+        self.assertFalse((self.out / "candidate").exists())
+        self.assertEqual(self.report()["failed_stage"], "verify")
+
+    def test_replaced_manifest_and_checksum_rejected(self):
+        def replace(image, mode):
+            meta = image.parent / "manifest.json"
+            sums = image.parent / "SHA256SUMS"
+            old = build.builder.checksum(meta)
+            meta.write_text("changed")
+            sums.write_text(sums.read_text().replace(old, build.builder.checksum(meta)))
+
+        with self.assertRaisesRegex(ValueError, "changed during boot"):
+            self.simulate(build.builder.RUNNER, replace)
+        self.assertFalse((self.out / "candidate").exists())
 
     def test_publish_once(self):
         self.simulate(build.builder.CODEX, lambda path, mode: self.assertEqual(mode, "firmware"))

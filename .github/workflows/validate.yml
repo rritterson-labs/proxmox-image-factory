@@ -111,14 +111,19 @@ jobs:
         run: |
           bash scripts/builder-apt.sh install
           sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
-          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
       - name: Exercise local mode without Actions metadata or artifact upload
         env:
           PROFILE: ${{ matrix.profile }}
         run: |
           out="$RUNNER_TEMP/portable"
           trap 'if [[ -f "$out/diagnostics/results.json" ]]; then cat "$out/diagnostics/results.json"; fi' EXIT
-          env -i HOME="$HOME" PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/python3 -B scripts/build.py "$PROFILE" --output "$out"
+          export BUILD_OUTPUT="$out"
+          if [[ -c /dev/kvm && $(stat -c %G /dev/kvm) == kvm ]]; then
+            sudo usermod -aG kvm "$(id -un)"
+            sg kvm -c 'exec bash tests/portable.sh'
+          else
+            bash tests/portable.sh
+          fi
           (cd "$out/candidate" && sha256sum -c SHA256SUMS)
           (cd "$out/diagnostics" && sha256sum -c SHA256SUMS)
           python3 -B tests/check_build.py "$PROFILE" "$out"
