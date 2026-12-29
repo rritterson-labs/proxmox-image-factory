@@ -6,6 +6,8 @@ Build an Ubuntu 26.04 LTS x86-64 development VM with Codex, Git, GitHub CLI, Go 
 
 ## Build and download
 
+For a trusted Linux builder, use the [local build and diagnostics guide](docs/local-build.md).
+
 1. Open [Build Ubuntu Codex candidate](https://github.com/rritterson-labs/proxmox-image-factory/actions/workflows/build-codex.yml). With repository write access, select **Run workflow**, choose a reviewed branch and start the run.
 2. After the build passes, download the artifact from the run summary within three days. Extract it into an empty directory.
 3. Compare the checksums with the run summary. In the extracted folder, run `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. Check the branch, commit and Codex version in `manifest.json`.

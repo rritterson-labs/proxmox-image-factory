@@ -63,12 +63,8 @@ raise unless job.fetch("if") == "github.ref_type == 'branch'"
 raise unless job.fetch("runs-on") == "ubuntu-26.04"
 upload = job.fetch("steps").find { |step| step["id"] == "upload" }.fetch("with")
 raise unless upload.fetch("retention-days") == 3 && upload.fetch("if-no-files-found") == "error"
-raise unless upload.fetch("path").lines.map(&:strip).sort == %w[candidate/SHA256SUMS candidate/manifest.json candidate/ubuntu-codex-26.04-amd64.qcow2]
+raise unless upload.fetch("path").lines.map(&:strip).sort == %w[build-output/candidate/SHA256SUMS build-output/candidate/manifest.json build-output/candidate/ubuntu-codex-26.04-amd64.qcow2]
 
-steps = job.fetch("steps")
-boot = steps.index { |step| step["run"].to_s.include?("runner-accel.sh candidate-boot") }
-raise unless boot && boot < steps.index { |step| step["id"] == "upload" }
-raise unless steps[boot]["run"].include?("sha256sum -c SHA256SUMS")
 validation = YAML.safe_load(File.read(".github/workflows/validate.yml"))
 raise unless (validation["on"] || validation[true]).key?("pull_request")
 strategy = validation.fetch("jobs").fetch("guest").fetch("strategy")
@@ -89,7 +85,20 @@ raise unless (runner["on"] || runner[true]).keys == ["workflow_dispatch"]
 raise unless runner.fetch("permissions") == {"contents" => "read"}
 steps = runner.fetch("jobs").fetch("candidate").fetch("steps")
 upload = steps.index { |step| step["id"] == "upload" }
-raise unless steps.index { |step| step["run"].to_s.include?("runner-accel.sh runner-boot") } < upload
-raise unless steps[upload]["with"].fetch("path").lines.map(&:strip).sort == %w[candidate/SHA256SUMS candidate/manifest.json candidate/ubuntu-runner-26.04-amd64.qcow2]
+
+raise unless steps[upload]["with"].fetch("path").lines.map(&:strip).sort == %w[build-output/candidate/SHA256SUMS build-output/candidate/manifest.json build-output/candidate/ubuntu-runner-26.04-amd64.qcow2]
 worker = config("profiles/runner/cloud.cfg")
 raise unless worker.fetch("users").empty? && worker.fetch("disable_root") && !worker.fetch("ssh_pwauth")
+
+[[build, "build"], [runner, "build-runner"]].each do |workflow, command|
+  steps = workflow.fetch("jobs").fetch("candidate").fetch("steps")
+  qualify = steps.index { |step| step["run"] == "bash scripts/runner-accel.sh #{command}" }
+  raise unless qualify && qualify < steps.index { |step| step["id"] == "upload" }
+  diagnostics = steps.last
+  raise unless diagnostics["if"].include?("always()")
+  raise unless diagnostics["with"]["path"].lines.map(&:strip).sort == %w[build-output/diagnostics/*.log build-output/diagnostics/SHA256SUMS build-output/diagnostics/results.json]
+end
+
+portable = validation.fetch("jobs").fetch("portable")
+raise unless portable["strategy"]["matrix"]["profile"].sort == %w[ubuntu-codex ubuntu-runner]
+raise if portable["steps"].any? { |step| step["uses"].to_s.include?("upload-artifact") }

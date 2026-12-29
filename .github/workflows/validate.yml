@@ -95,3 +95,30 @@ jobs:
       - name: Customize and qualify the disposable runner over QGA
         if: matrix.stage == 'runner'
         run: bash scripts/runner-accel.sh runner
+
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [ubuntu-codex, ubuntu-runner]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare disposable Linux builder
+        run: |
+          bash scripts/builder-apt.sh install
+          sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+      - name: Exercise local mode without Actions metadata or artifact upload
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          out="$RUNNER_TEMP/portable"
+          trap 'if [[ -f "$out/diagnostics/results.json" ]]; then cat "$out/diagnostics/results.json"; fi' EXIT
+          env -i HOME="$HOME" PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/python3 -B scripts/build.py "$PROFILE" --output "$out"
+          (cd "$out/candidate" && sha256sum -c SHA256SUMS)
+          (cd "$out/diagnostics" && sha256sum -c SHA256SUMS)
+          python3 -B tests/check_build.py "$PROFILE" "$out"

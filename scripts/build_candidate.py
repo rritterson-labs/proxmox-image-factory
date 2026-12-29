@@ -1,12 +1,10 @@
 """Manual, single-use Linux builder. Run from a clean checkout on a disposable host."""
-from contextlib import contextmanager
-import argparse
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
 import re
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import time
@@ -232,48 +230,44 @@ def customize(disk, *, check_packages=False, profile=CODEX):
         run("bash", "scripts/customize.sh", disk, *args, env=env)
 
 
-def build(work, profile=CODEX):
+def build(work, profile=CODEX, stage=nullcontext):
     require(profile in (CODEX, RUNNER), "Unknown candidate profile")
     name = RUNNER_NAME if profile == RUNNER else NAME
     start = time.monotonic()
     disk = work / "work.qcow2"
-    source_hash = download(work, disk)
-    check_disk(disk)
-    expand(disk)
-    customize(disk, profile=profile)
-    out = work / "candidate"
-    out.mkdir()
-    image = out / name
-    run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "-c", disk, image)
-    check_disk(image, final=True)
-    with appliance(image, True) as g:
-        inspect_efi(g)
-        version = inspect_root(g, profile)
-    manifest = dict(image=name, virtual_bytes=SIZE, file_bytes=image.stat().st_size,
-                    sha256=checksum(image), architecture="amd64", ubuntu="26.04",
-                    profile=profile, source=SOURCE + IMAGE,
-                    source_sha256=source_hash, signer=SIGNER, commit=os.environ["GITHUB_SHA"],
-                    ref=os.environ["GITHUB_REF"], acceleration=os.environ["LIBGUESTFS_BACKEND_SETTINGS"],
-                    run_id=os.environ["GITHUB_RUN_ID"], run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
-                    elapsed_seconds=round(time.monotonic() - start))
-    if profile == RUNNER:
-        runner_version, kernels = version
-        manifest.update(runner=runner_version, kernel_releases=kernels,
-                        runner_sha256=runner_release()[1], generation=generation())
-    else:
-        manifest.update(codex=version)
-    meta = out / "manifest.json"
-    meta.write_text(json.dumps(manifest, indent=2) + "\n")
-    (out / "SHA256SUMS").write_text(
-        f"{manifest['sha256']}  {name}\n{checksum(meta)}  manifest.json\n")
+    with stage("source"):
+        source_hash = download(work, disk)
+        check_disk(disk)
+    with stage("expand"):
+        expand(disk)
+    with stage("customize"):
+        customize(disk, profile=profile)
+    with stage("compress"):
+        out = work / "candidate"
+        out.mkdir()
+        image = out / name
+        run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "-c", disk, image)
+    with stage("inspect"):
+        check_disk(image, final=True)
+        with appliance(image, True) as g:
+            inspect_efi(g)
+            version = inspect_root(g, profile)
+    with stage("manifest"):
+        manifest = dict(image=name, virtual_bytes=SIZE, file_bytes=image.stat().st_size,
+                        sha256=checksum(image), architecture="amd64", ubuntu="26.04",
+                        profile=profile, source=SOURCE + IMAGE,
+                        source_sha256=source_hash, signer=SIGNER, commit=os.environ["GITHUB_SHA"],
+                        ref=os.environ["GITHUB_REF"], acceleration=os.environ["LIBGUESTFS_BACKEND_SETTINGS"],
+                        run_id=os.environ["GITHUB_RUN_ID"], run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                        elapsed_seconds=round(time.monotonic() - start))
+        if profile == RUNNER:
+            runner_version, kernels = version
+            manifest.update(runner=runner_version, kernel_releases=kernels,
+                            runner_sha256=runner_release()[1], generation=generation())
+        else:
+            manifest.update(codex=version)
+        meta = out / "manifest.json"
+        meta.write_text(json.dumps(manifest, indent=2) + "\n")
+        (out / "SHA256SUMS").write_text(
+            f"{manifest['sha256']}  {name}\n{checksum(meta)}  manifest.json\n")
     return out
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=(CODEX, RUNNER), nargs="?", default=CODEX)
-    args = parser.parse_args()
-    require(not os.path.lexists("candidate"), "Refusing to overwrite candidate")
-    require(shutil.disk_usage(".").free >= 8 * GIB, "Need at least 8 GiB builder scratch space")
-    with tempfile.TemporaryDirectory(dir=".") as directory:
-        build(Path(directory).resolve(), args.profile).rename("candidate")
