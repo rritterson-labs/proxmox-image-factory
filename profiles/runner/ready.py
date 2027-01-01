@@ -3,6 +3,8 @@
 import base64
 from contextlib import contextmanager
 import fcntl
+import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -86,14 +88,85 @@ def prepare():
     command("systemctl", "start", WATCH)
 
 
+POLICY = Path("/etc/runner-network.json")
+BUNDLE = Path("/etc/ssl/certs/ca-certificates.crt")
+
+
+def policy(instance):
+    if not instance.startswith("iid-isolated-"):
+        check(not os.path.lexists(POLICY))
+        return None
+    st = POLICY.lstat()
+    check(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022)
+    data = json.loads(POLICY.read_text(), object_pairs_hook=unique)
+    check(set(data) == {"instance", "mac", "addresses", "gateway", "dns", "ntp",
+                        "lookup", "proxy", "trust", "checks", "live"})
+    check(data["instance"] == instance and type(data["live"]) is bool)
+    check(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,251}", data["lookup"]))
+    check(data["dns"] and data["ntp"])
+    return data
+
+
+def proxy_env(data):
+    if not data or not data["live"]:
+        return {}
+    proxy = data["proxy"]
+    match = re.fullmatch(r"https?://[a-zA-Z0-9][a-zA-Z0-9.-]*:([1-9][0-9]{0,4})", proxy)
+    check(match and int(match[1]) <= 65535)
+    check(data["checks"] and all(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,251}", h)
+                                 for h in data["checks"]))
+    check(hashlib.sha256(BUNDLE.read_bytes()).hexdigest() == data["trust"])
+    return {"https_proxy": proxy, "http_proxy": proxy, "SSL_CERT_FILE": str(BUNDLE),
+            "NODE_EXTRA_CA_CERTS": str(BUNDLE)}
+
+
+def addresses(data, links):
+    link, = [x for x in links if x["ifname"] != "lo"]
+    check(link["address"].lower() == data["mac"])
+    observed = []
+    for addr in link["addr_info"]:
+        for flag in ("temporary", "tentative", "dadfailed", "deprecated", "stable-privacy"):
+            check(not addr.get(flag) and flag not in addr.get("flags", []))
+        observed.append(str(ipaddress.ip_address(addr["local"])))
+    check(len(observed) == 3 and sorted(observed) == sorted(data["addresses"]))
+    return link["ifname"]
+
+
+def network_checks(data):
+    nic = addresses(data, json.loads(command("ip", "-j", "address", "show")))
+    route, = json.loads(command("ip", "-j", "-4", "route", "show", "default"))
+    check(route["dev"] == nic and route["gateway"] == data["gateway"])
+    check(command("resolvectl", "dns", nic).partition(":")[2].split() == data["dns"])
+    check(not command("resolvectl", "domain", nic).partition(":")[2].strip())
+    check(command("getent", "-s", "dns", "ahostsv4", data["lookup"]))
+    sources = command("chronyc", "-n", "-c", "sources").splitlines()
+    check({line.split(",")[2] for line in sources} == set(data["ntp"]))
+    check(any(line.startswith("^,*,") for line in sources))
+    check(not re.search(r" - (?:cifs|smb3|nfs4?) ", Path("/proc/self/mountinfo").read_text()))
+    check(not set(command("id", "-nG", "runner").split()) & {"root", "sudo", "docker", "lxd", "disk"})
+    env = proxy_env(data)
+    if env:
+        for host in data["checks"]:
+            command("curl", "-q", "--silent", "--max-time", "4", "--proxy", env["https_proxy"],
+                    "--noproxy", "", "--cacert", str(BUNDLE), "--output", "/dev/null",
+                    "--head", "https://" + host + "/")
+    return env
+
+
 def conditions(instance):
     check(not (STATE / "failed").exists() and not REBOOT.exists() and pristine())
     check(os.access(ROOT / "bin/Runner.Listener", os.X_OK))
     check((STATE / "prepared").read_text() == boot() + " " + instance)
     check(command("systemctl", "is-active", WATCH) == "active")
     check(command("ip", "-4", "route", "show", "default"))
-    check(command("getent", "-s", "dns", "ahostsv4", "github.com"))
+    data = policy(instance)
+    if data:
+        env = network_checks(data)
+    else:
+        check(command("getent", "-s", "dns", "ahostsv4", "github.com"))
+        env = {}
     check(command("timedatectl", "show", "--property=NTPSynchronized", "--value") == "yes")
+    return env
 
 
 def bound_file(st):
@@ -164,8 +237,11 @@ def report():
             check(not any(INBOX.iterdir()))
         listener_check()
         try:
-            conditions(instance)
+            env = conditions(instance)
         except (OSError, ValueError, subprocess.SubprocessError):
+            return info
+        if instance.startswith("iid-isolated-") and not env:
+            info["state"] = "ready"
             return info
         if arm(instance) and not (STATE / "spent").exists():
             info["state"] = "ready"
@@ -210,7 +286,8 @@ def consume():
     encoded = claim()
     instance = identity()
     check((STATE / "armed").read_text().split()[:2] == [boot(), instance])
-    conditions(instance)
+    env = conditions(instance)
+    check(not instance.startswith("iid-isolated-") or env)
     command("systemctl", "--no-block", "stop", WATCH)
     user = pwd.getpwnam("runner")
     check(user.pw_uid > 0 and user.pw_gid > 0)
@@ -220,6 +297,7 @@ def consume():
     os.chdir(ROOT)
     listener = str(ROOT / "bin/Runner.Listener")
     os.execve(listener, [listener, "run"], {
+        **env,
         "HOME": user.pw_dir, "USER": "runner", "LANG": "C.UTF-8",
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "ACTIONS_RUNNER_INPUT_JITCONFIG": encoded,

@@ -6,6 +6,7 @@ import yaml
 
 
 def render(root):
+    (root / "etc/netplan").mkdir(parents=True)
     seed = Path(__file__).with_name("isolated-network.yaml")
     subprocess.run(["cloud-init", "devel", "net-convert", "-p", str(seed), "-k", "yaml",
                     "-d", str(root), "-D", "ubuntu", "-O", "netplan"], check=True)
