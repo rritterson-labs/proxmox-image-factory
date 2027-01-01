@@ -38,6 +38,27 @@ class Runner(unittest.TestCase):
                                        side_effect=lambda st: f"{st.st_dev}:{st.st_ino}"))
         self.command = self.enterContext(patch.object(ready, "command", return_value="active"))
 
+    def test_inert_ready_never_arms(self):
+        instance = "iid-isolated-test"
+        ready.identity.return_value = instance
+        ready.record("prepared", "boot-A " + instance)
+        with patch.object(ready, "conditions", return_value={}):
+            self.assertEqual(ready.report()["state"], "ready")
+            self.assertFalse((ready.STATE / "armed").exists())
+            self.assertFalse(any(ready.INBOX.iterdir()))
+            ready.record("armed", "stale")
+            self.assertEqual(ready.report()["state"], "failed")
+
+    def test_inert_rejects_delivery(self):
+        ready.identity.return_value = "iid-isolated-test"
+        ready.record("armed", "boot-A iid-isolated-test")
+        with patch.object(ready, "conditions", return_value={}), \
+                patch.object(ready, "claim", return_value="fixture"), \
+                patch.object(os, "execve") as execute:
+            with self.assertRaises(ValueError):
+                ready.consume()
+            execute.assert_not_called()
+
     def test_archive_digest_before_upload(self):
         with patch.object(builder, "fetch", side_effect=lambda url, path: path.write_bytes(b"wrong")):
             with self.assertRaisesRegex(ValueError, "digest mismatch"):

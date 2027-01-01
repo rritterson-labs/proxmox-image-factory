@@ -241,6 +241,7 @@ def report():
         except (OSError, ValueError, subprocess.SubprocessError):
             return info
         if instance.startswith("iid-isolated-") and not env:
+            check(not (STATE / "armed").exists() and not any(INBOX.iterdir()))
             info["state"] = "ready"
             return info
         if arm(instance) and not (STATE / "spent").exists():
