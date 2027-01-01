@@ -1,0 +1,19 @@
+version: 2
+ethernets:
+  worker:
+    match:
+      macaddress: "02:11:22:33:44:55"
+    dhcp4: false
+    dhcp6: false
+    accept-ra: true
+    ipv6-address-generation: eui64
+    ipv6-privacy: false
+    ra-overrides:
+      use-dns: false
+      use-domains: false
+    addresses: [192.0.2.10/24]
+    routes:
+      - to: default
+        via: 192.0.2.1
+    nameservers:
+      addresses: [192.0.2.2, 192.0.2.3]

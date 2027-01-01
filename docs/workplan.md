@@ -12,3 +12,7 @@ The [Ubuntu validation suite](ubuntu.md#validation), [manual candidate build](..
 3. [ ] **Operations.** Test secondary owner failover, stale pools and dependent clones. Propose weekly upstream review PRs and security-triggered refreshes even when the base serial is unchanged. Require review before scheduling. Track last known good and quarantined digests separately.
 
 The [Linux runner profile](linux-runner.md) has a separate manual workflow. Qualify its controller readiness checks, recovery and private isolation before live registration.
+
+### Isolated Linux worker qualification
+
+The branch-only hosted check renders a synthetic NoCloud network seed into a temporary root and exercises the isolated runner policy parser. No network configuration is applied. Qualify the existing image with static seeds before considering a rebuild. The isolated policy check and explicit listener proxy environment in this branch require a new candidate for live use. Test the actual networkd link-local and global addresses, DAD, DNS and time, proxy trust, disabled direct fallback and qualified native network isolation before promotion. Never include private seed data in artifacts.
