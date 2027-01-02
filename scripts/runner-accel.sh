@@ -2,7 +2,7 @@
 # Run the probe and the builder with the same unprivileged process credentials.
 set -euo pipefail
 case "${1:-}" in
-    check|build|build-runner|runner|packages|network|firmware|probe) ;;
+    check|build|build-runner|runner|benchmark|packages|network|firmware|probe) ;;
     *) exit 2 ;;
 esac
 if [[ $1 != probe && -c /dev/kvm && $(stat -c %G /dev/kvm) == kvm && $(id -gn) != kvm ]] &&
@@ -39,6 +39,7 @@ if [[ $1 == probe ]]; then
     exit 0
 fi
 echo "libguestfs acceleration: $LIBGUESTFS_BACKEND_SETTINGS"
+if [[ $1 == benchmark ]]; then exec /usr/bin/python3 -B scripts/benchmark_candidate.py; fi
 if [[ $1 != check ]]; then
     exec /usr/bin/python3 scripts/check_guest.py "$1"
 fi

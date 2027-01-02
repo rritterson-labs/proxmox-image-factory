@@ -33,6 +33,15 @@ class Profiles(unittest.TestCase):
             env=dict(self.env, PROFILE=profile), capture_output=True, text=True,
         )
 
+    def test_benchmark(self):
+        result = self.customize("ubuntu-benchmark")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = self.log.read_text()
+        for item in ("qemu-system-arm", "qemu-guest-agent", "benchmark.service", "/opt/benchmark/guest.tar.gz"):
+            self.assertIn(item, args)
+        for item in ("install-codex", "runner.tar.gz", "first-boot.sh"):
+            self.assertNotIn(item, args)
+
     def test_profiles(self):
         for profile in ("ubuntu-base", "ubuntu-codex"):
             result = self.customize(profile)
