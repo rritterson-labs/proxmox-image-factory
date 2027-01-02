@@ -1,0 +1,21 @@
+[Unit]
+Description=Disconnected ARM64 build benchmark
+After=local-fs.target
+ConditionPathExists=!/var/lib/benchmark/started
+
+[Service]
+Type=oneshot
+User=bench
+WorkingDirectory=/var/lib/benchmark
+ExecStart=/opt/benchmark/run.sh
+TimeoutStartSec=20min
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/benchmark
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

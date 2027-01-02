@@ -14,7 +14,7 @@ upload() {
     local source=$1 dest=$2 mode=$3
     extra+=(--upload "$source:$dest" --run-command "chown 0:0 -- '$dest'" --chmod "$mode:$dest")
 }
-if [[ $profile != ubuntu-runner ]]; then
+if [[ $profile != ubuntu-runner && $profile != ubuntu-benchmark ]]; then
     upload "$root/profiles/99-image-factory.cfg" /etc/cloud/cloud.cfg.d/99-image-factory.cfg 0644
     extra+=(--mkdir /var/lib/cloud/scripts/per-instance)
     upload "$root/scripts/first-boot.sh" /var/lib/cloud/scripts/per-instance/10-image-factory 0755
@@ -36,6 +36,22 @@ case "$profile" in
             upload "$RUNNER_ARCHIVE" /runner.tar.gz 0600
             upload "$root/scripts/install-runner.sh" /install-runner.sh 0700
             extra+=(--write "/etc/runner-generation:$RUNNER_GENERATION" --run-command "/install-runner.sh" --delete /install-runner.sh)
+        fi
+        ;;
+    ubuntu-benchmark)
+        lists=("$root/profiles/ubuntu-benchmark.packages")
+        files="$root/profiles/benchmark"
+        if [[ ${2:-} != --check-packages ]]; then
+            extra+=(--mkdir /opt/benchmark/qualification)
+            upload "$files/SHA256SUMS" /opt/benchmark/SHA256SUMS 0644
+            upload "$files/benchmark.service" /etc/systemd/system/benchmark.service 0644
+            upload "$files/run.sh" /opt/benchmark/run.sh 0755
+            upload "$files/install.sh" /opt/benchmark/install.sh 0755
+            while read -r hash name; do
+                [[ $hash =~ ^[0-9a-f]{64}$ && $name =~ ^(guest[.]tar[.]gz|qualification/[a-z_]+[.](json|py))$ ]] || exit 2
+                upload "$root/payload/$name" "/opt/benchmark/$name" 0644
+            done < "$files/SHA256SUMS"
+            extra+=(--run-command /opt/benchmark/install.sh)
         fi
         ;;
     ubuntu-base) ;;

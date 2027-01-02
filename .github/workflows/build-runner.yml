@@ -1,14 +1,20 @@
 name: Build Ubuntu runner candidate
-run-name: Ubuntu 26.04 runner (32 GiB) on ${{ github.ref_name }} by ${{ github.actor }}
+run-name: Ubuntu 26.04 ${{ inputs.profile || 'runner' }} (32 GiB) on ${{ github.ref_name }} by ${{ github.actor }}
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        description: Candidate profile
+        default: runner
+        options: [runner, benchmark]
 
 permissions:
   contents: read
 
 jobs:
   candidate:
-    if: github.ref_type == 'branch'
+    if: github.ref_type == 'branch' && inputs.profile != 'benchmark'
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     env:
@@ -56,4 +62,44 @@ jobs:
             build-output/diagnostics/*.log
             build-output/diagnostics/SHA256SUMS
           if-no-files-found: error
+          retention-days: 3
+
+  benchmark:
+    if: github.ref_type == 'branch' && inputs.profile == 'benchmark'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      LIBGUESTFS_BACKEND: direct
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: rritterson-labs/osx-arm-proxmox-virtualization
+          ref: 83ccd6510395cf75892ac94ad7220c4c28bb13b0
+          path: payload
+          persist-credentials: false
+      - name: Verify the paired Linux guest and harness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/rritterson-labs/osx-arm-proxmox-virtualization/actions/artifacts/18436682539/zip > guest.zip
+          echo '1705c3a2362ceccfff8486d604e29944d65e8b7a8aff437675447edca5e3434e  guest.zip' | sha256sum -c -
+          unzip -p guest.zip guest.tar.gz > payload/guest.tar.gz
+          (cd payload && sha256sum -c ../profiles/benchmark/SHA256SUMS)
+      - name: Build and test a disposable overlay without networking
+        run: |
+          bash scripts/builder-apt.sh install
+          sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
+          bash scripts/runner-accel.sh benchmark
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ubuntu-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build-output/candidate/ubuntu-benchmark-26.04-amd64.qcow2
+            build-output/candidate/manifest.json
+            build-output/candidate/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 3
