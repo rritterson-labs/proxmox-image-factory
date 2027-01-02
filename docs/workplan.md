@@ -16,3 +16,7 @@ The [Linux runner profile](linux-runner.md) has a separate manual workflow. Qual
 ### Isolated Linux worker qualification
 
 The branch-only hosted check renders a synthetic NoCloud network seed into a temporary root and exercises the isolated runner policy parser. No network configuration is applied. Qualify the existing image with static seeds before considering a rebuild. The isolated policy check and explicit listener proxy environment in this branch require a new candidate for live use. Test the actual networkd link-local and global addresses, DAD, DNS and time, proxy trust, disabled direct fallback and qualified native network isolation before promotion. Never include private seed data in artifacts.
+
+### ARM64 compilation appliance
+
+Use the [benchmark qualification procedure](benchmark.md) for the one-shot image. Compare a supervised managed VM against the paired hosted samples and retain the verified input hashes with the results.
